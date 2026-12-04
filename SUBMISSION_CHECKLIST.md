@@ -1,93 +1,96 @@
 # CraveApp Submission Checklist
 
-## Assignment requirements
+## Documentation
 
-- [ ] Review each assignment requirement against the final implementation.
-- [ ] Confirm authentication behavior and native SecureStore usage.
-- [ ] Confirm recipe search, cuisine/category filters, details, checklist, and
-  Cooking Mode.
-- [ ] Confirm favourites search, sorting, undo, and persistence.
-- [ ] Confirm profile editing, photo selection/removal, permission feedback, and
-  unsaved-changes warning.
-- [ ] Confirm offline cached data, favourites, reconnection behavior, and
-  automatic refresh.
-- [ ] Confirm Light/Dark Mode and user data separation.
+- [x] Review the implemented source code and package manifest.
+- [x] Complete the project overview and feature documentation.
+- [x] Document the architecture, navigation and API integration.
+- [x] Document offline-first behaviour and persistent Dark Mode.
+- [x] Add the AI usage declaration and verified test counts.
+- [x] Rename and link the 14 genuine screenshots stored in `docs/screenshots/`.
+- [x] Add genuine Favourites capture.
+- [ ] Add a genuine Registration Success capture.
+- [ ] Add a genuine Edit Profile capture.
+- [ ] Replace the placeholder for the demonstration video.
+- [ ] Add an APK download only after a verified release exists.
+- [ ] Rewrite the key technical decisions in personal wording.
+- [ ] Confirm the AI correction examples against personal development notes.
+
+## Implementation verification
+
+- [x] Authentication login, registration and session restoration are
+  implemented.
+- [x] TheMealDB discovery, filtering and recipe details are implemented.
+- [x] Ingredient checklists and Cooking Mode are implemented.
+- [x] Favourites, search, filtering and sorting are implemented.
+- [x] Profile editing and profile photo support are implemented.
+- [x] Offline cache, network monitoring and reconnection handling are
+  implemented.
+- [x] Persistent Light/Dark Mode is implemented.
+- [ ] Complete a physical Android or emulator manual verification.
+- [ ] Confirm browser and native authentication behaviour separately.
+
+## Automated validation
+
+- [x] `npx tsc --noEmit` passed.
+- [x] `npx expo lint` passed.
+- [x] `npx jest --runInBand` passed: 24 suites, 127 tests.
+- [ ] Resolve or explicitly handle `npx expo install --check` mismatches:
+  - `@expo/metro-runtime`: expected `~58.0.18`, found `58.0.17`.
+  - `expo`: expected `~58.1.1`, found `58.1.0`.
+- [ ] Resolve or document the matching Expo Doctor package mismatch.
 
 ## Manual Android verification
 
-- [ ] Complete the checklist in an Android emulator/device with network.
-- [ ] Sign in using the sample credentials and confirm the Home screen greeting.
-- [ ] Register a local account; confirm invalid and duplicate data are rejected.
-- [ ] Force-close/reopen the app and confirm session restoration.
-- [ ] Add/remove a favourite and verify it persists after restart.
-- [ ] Open a recipe, check ingredients, restart, and verify checklist progress.
-- [ ] Test Cooking Mode step navigation, exit, share, clipboard, and YouTube when
-  available.
-- [ ] Test profile photo selection, camera/gallery permission denial, removal,
-  and logout confirmation.
-- [ ] Load recipe data, enable airplane mode, and verify cached content and
-  offline banner behavior.
-- [ ] Restore connectivity and verify content refreshes without duplicate
-  requests.
-- [ ] Switch Light/Dark Mode and verify persistence after restart.
+- [ ] Complete the checklist on an Android emulator or physical device.
+- [ ] Sign in with `emilys` / `emilyspass`.
+- [ ] Register a local account and confirm duplicate/invalid data handling.
+- [ ] Force-close and reopen the app to confirm session restoration.
+- [ ] Save/remove a favourite and confirm persistence after restart.
+- [ ] Open a recipe, check ingredients and confirm checklist persistence.
+- [ ] Test step navigation, timer controls and Cooking Mode exit.
+- [ ] Test profile gallery/camera permissions and sign-out confirmation.
+- [ ] Load cached data, enable airplane mode and verify the offline banner.
+- [ ] Restore network and verify reconnection refresh.
+- [ ] Switch and restart under both theme modes.
 
-## Screenshots to capture
+## Screenshots
 
-- [ ] Login
-- [ ] Home recipe discovery
-- [ ] Recipe Details and ingredient checklist
-- [ ] Cooking Mode
-- [ ] Favourites search/filter/sort
-- [ ] Profile and preferences
-- [ ] Offline banner with previously cached recipes
-- [ ] Dark Mode
+- [x] Login
+- [x] Create account
+- [x] Home
+- [x] Recipe details
+- [x] Ingredient checklist
+- [x] Cooking Mode
+- [x] Cooking instructions and duration indicator
+- [x] Favourites
+- [x] Profile
+- [x] Offline mode
+- [x] Dark Mode
+- [ ] Registration success
+- [ ] Edit Profile
+- [ ] Active Cooking timer countdown
 
-## Submission files and repository
+## Submission assets
 
-- [ ] Review [README.md](./README.md); rewrite Key Decisions in your own words.
-- [ ] Review [AI_USAGE.md](./AI_USAGE.md); verify the example and attribution.
-- [ ] Add genuine screenshots; replace placeholders only after capture.
+- [ ] Review and personalise [README.md](README.md).
+- [ ] Review and personalise [AI_USAGE.md](AI_USAGE.md).
+- [ ] Confirm the Part 1 and Part 2 submission requirements are complete.
+- [ ] Add the actual narrated demonstration video link.
+- [ ] Keep the narrated video under three minutes.
+- [ ] Add the APK link if an actual release is available.
 - [ ] Confirm the GitHub repository is up to date.
-- [ ] Run tests, typecheck, lint, Expo checks, and Android/Web exports.
-- [ ] Review `git status`, staged diffs, and ensure no secrets or generated
-  exports are included.
+- [ ] Review `git status` and add only intended documentation files.
 
-## Narrated demo script (maximum 3 minutes)
+## Suggested manual Git commands
 
-### Part 1 — App demonstration (about 1 minute)
+The files can be reviewed before committing:
 
-**0:00–0:10:** Open CraveApp and manually enter the sample DummyJSON
-credentials from the README. Point out the personalized time-of-day greeting
-and recipe discovery screen.
-
-**0:10–0:25:** Search or filter recipes, open a result, and show its ingredients
-and cooking instructions. Check an ingredient and briefly open Cooking Mode.
-
-**0:25–0:38:** Return, save the recipe as a favourite, and visit Favourites to
-show the saved recipe and search/filter/sort controls.
-
-**0:38–1:00:** Restart the app and show the favourite/checklist persistence.
-With a recipe already loaded, enable airplane mode and demonstrate the offline
-banner and cached content. Mention that offline images are best-effort.
-
-### Part 2 — Technical walkthrough (about 2 minutes)
-
-**1:00–1:20:** Explain the feature-based `src/features`, shared components,
-typed React Navigation, and Redux Toolkit state.
-
-**1:20–1:40:** Show TheMealDB API integration and schema validation. Explain
-that recipe details are loaded using typed recipe IDs.
-
-**1:40–2:00:** Explain sample login, local registration, PBKDF2 password
-hashing, native SecureStore tokens, and browser storage limitations.
-
-**2:00–2:20:** Show persistent per-user favourites, recent history, and
-ingredient checklists. Explain the backward-compatible favourites migration.
-
-**2:20–2:40:** Explain the bounded recipe response cache, offline fallback,
-network reconnection invalidation, and retained sync metadata. Note the
-best-effort image cache and Expo Go cold-start limitation.
-
-**2:40–3:00:** Demonstrate persistent Dark Mode and summarize automated test,
-lint, typecheck, compatibility, and bundle-export results. State which Android
-manual checks were actually performed.
+```powershell
+git diff -- README.md AI_USAGE.md SUBMISSION_CHECKLIST.md
+git status --short
+git add README.md AI_USAGE.md SUBMISSION_CHECKLIST.md docs/screenshots
+git diff --cached --stat
+git commit -m "docs: complete assignment documentation"
+git push origin main
+```
