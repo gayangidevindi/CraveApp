@@ -344,6 +344,10 @@ DummyJSON does not persist newly registered accounts for later login. Locally
 registered accounts are device-specific and cannot be used on another device
 or after local app data is cleared.
 
+The local account is saved before the optional simulated request. If
+DummyJSON is unreachable or times out, the success screen explains that the
+account is available locally and can still be used to sign in.
+
 ## Application architecture
 
 ```mermaid
@@ -490,8 +494,10 @@ before rendering and caching.
 | `/auth/me` | GET | Restore and refresh the current user |
 | `/auth/refresh` | POST | Refresh authentication tokens |
 
-The registration request has a five-second abort timeout. Authentication
-responses are parsed and validated before they enter Redux state.
+The simulated registration request has a five-second deadline; the request is
+aborted and the application also settles its timeout independently. Other
+authentication requests have a 15-second deadline. Responses are parsed and
+validated before they enter Redux state.
 
 ## State management
 
@@ -672,7 +678,7 @@ Run at:
 
 - `npx tsc --noEmit`: **passed**, exit code 0.
 - `npx expo lint`: **passed**, exit code 0.
-- `npx jest --runInBand`: **24 suites passed, 127 tests passed**.
+- `npx jest --runInBand`: **25 suites passed, 134 tests passed**.
 - `npx expo install --check`: **failed compatibility check**; Expo reports
   `@expo/metro-runtime` should be `~58.0.18` instead of `58.0.17`, and Expo
   should be `~58.1.1` instead of `58.1.0`.
