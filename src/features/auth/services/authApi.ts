@@ -9,6 +9,7 @@ import type {
 import { userMessages } from '../../../shared/constants/userMessages';
 
 const API_BASE_URL = 'https://dummyjson.com';
+const AUTH_REQUEST_TIMEOUT_MS = 15_000;
 const REGISTRATION_REQUEST_TIMEOUT_MS = 5_000;
 
 const authUserSchema = z.object({
@@ -39,6 +40,7 @@ export class AuthApiError extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    readonly code: 'timeout' | 'response' = 'response',
   ) {
     super(message);
     this.name = 'AuthApiError';
@@ -49,7 +51,7 @@ interface ApiRequestOptions {
   method?: 'GET' | 'POST';
   body?: unknown;
   accessToken?: string;
-  signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 async function requestJson<TSchema extends z.ZodType>(
@@ -57,6 +59,7 @@ async function requestJson<TSchema extends z.ZodType>(
   schema: TSchema,
   options: ApiRequestOptions = {},
 ): Promise<z.output<TSchema>> {
+  const controller = new AbortController();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
@@ -65,50 +68,74 @@ async function requestJson<TSchema extends z.ZodType>(
     headers.Authorization = `Bearer ${options.accessToken}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method: options.method ?? 'GET',
-    headers,
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
-    ...(options.body === undefined
-      ? {}
-      : { body: JSON.stringify(options.body) }),
+  const request = async (): Promise<z.output<TSchema>> => {
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+      method: options.method ?? 'GET',
+      headers,
+      signal: controller.signal,
+      ...(options.body === undefined
+        ? {}
+        : { body: JSON.stringify(options.body) }),
+    });
+
+    let responseBody: unknown;
+
+    try {
+      responseBody = await response.json();
+    } catch {
+      throw new AuthApiError(
+        response.ok
+          ? 'The authentication service returned an invalid response.'
+          : `The authentication request failed (${response.status}).`,
+        response.status,
+      );
+    }
+
+    if (!response.ok) {
+      const message =
+        typeof responseBody === 'object' &&
+        responseBody !== null &&
+        'message' in responseBody &&
+        typeof responseBody.message === 'string'
+          ? responseBody.message
+          : `The authentication request failed (${response.status}).`;
+
+      throw new AuthApiError(message, response.status);
+    }
+
+    const parsedResponse = schema.safeParse(responseBody);
+
+    if (!parsedResponse.success) {
+      throw new AuthApiError(
+        'The authentication service returned an unexpected response.',
+        response.status,
+      );
+    }
+
+    return parsedResponse.data;
+  };
+
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timeoutId = setTimeout(() => {
+      reject(
+        new AuthApiError(
+          'The authentication service request timed out.',
+          undefined,
+          'timeout',
+        ),
+      );
+      controller.abort();
+    }, options.timeoutMs ?? AUTH_REQUEST_TIMEOUT_MS);
   });
 
-  let responseBody: unknown;
-
   try {
-    responseBody = await response.json();
-  } catch {
-    throw new AuthApiError(
-      response.ok
-        ? 'The authentication service returned an invalid response.'
-        : `The authentication request failed (${response.status}).`,
-      response.status,
-    );
+    return await Promise.race([request(), timeout]);
+  } finally {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+    }
   }
-
-  if (!response.ok) {
-    const message =
-      typeof responseBody === 'object' &&
-      responseBody !== null &&
-      'message' in responseBody &&
-      typeof responseBody.message === 'string'
-        ? responseBody.message
-        : `The authentication request failed (${response.status}).`;
-
-    throw new AuthApiError(message, response.status);
-  }
-
-  const parsedResponse = schema.safeParse(responseBody);
-
-  if (!parsedResponse.success) {
-    throw new AuthApiError(
-      'The authentication service returned an unexpected response.',
-      response.status,
-    );
-  }
-
-  return parsedResponse.data;
 }
 
 function getUser(
@@ -147,27 +174,11 @@ export async function loginWithDummyJson(
 export async function registerWithDummyJson(
   registration: RegistrationRequest,
 ): Promise<void> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(
-    () => controller.abort(),
-    REGISTRATION_REQUEST_TIMEOUT_MS,
-  );
-
-  try {
-    await requestJson('/users/add', registrationResponseSchema, {
-      method: 'POST',
-      body: registration,
-      signal: controller.signal,
-    });
-  } catch (error) {
-    if (controller.signal.aborted) {
-      throw new AuthApiError('DummyJSON registration request timed out.');
-    }
-
-    throw error;
-  } finally {
-    clearTimeout(timeoutId);
-  }
+  await requestJson('/users/add', registrationResponseSchema, {
+    method: 'POST',
+    body: registration,
+    timeoutMs: REGISTRATION_REQUEST_TIMEOUT_MS,
+  });
 }
 
 async function getCurrentUser(accessToken: string): Promise<AuthUser> {
@@ -240,6 +251,10 @@ export function getAuthErrorMessage(
   context: 'login' | 'default' = 'default',
 ): string {
   if (error instanceof AuthApiError) {
+    if (error.code === 'timeout') {
+      return userMessages.connectionTrouble;
+    }
+
     if (
       context === 'login' &&
       (error.status === 400 || error.status === 401)

@@ -93,6 +93,12 @@ describe('authApi', () => {
       ),
     ).toBe('Unable to connect. Please check your internet connection.');
     expect(
+      getAuthErrorMessage(
+        new AuthApiError('Private timeout details', undefined, 'timeout'),
+        'login',
+      ),
+    ).toBe('Please check your connection and try again.');
+    expect(
       getAuthErrorMessage(new Error('Private response details'), 'login'),
     ).toBe('Something went wrong. Please try again.');
   });
@@ -158,11 +164,36 @@ describe('authApi', () => {
       password: 'securepass123',
     });
     const requestExpectation = expect(request).rejects.toThrow(
-      'DummyJSON registration request timed out.',
+      'The authentication service request timed out.',
     );
     await jest.advanceTimersByTimeAsync(5_000);
 
     await requestExpectation;
+    expect(requestSignal?.aborted).toBe(true);
+  });
+
+  it('settles the registration timeout even if fetch ignores abort', async () => {
+    jest.useFakeTimers();
+    let requestSignal: AbortSignal | undefined;
+    fetchMock.mockImplementation((_url, options) => {
+      requestSignal = options?.signal ?? undefined;
+      return new Promise<Response>(() => undefined);
+    });
+
+    const request = registerWithDummyJson({
+      firstName: 'Taylor',
+      lastName: 'Crave',
+      username: 'taylorc',
+      email: 'taylor@example.com',
+      password: 'securepass123',
+    });
+    const requestExpectation = expect(request).rejects.toMatchObject({
+      code: 'timeout',
+    });
+
+    await jest.advanceTimersByTimeAsync(5_000);
+    await requestExpectation;
+
     expect(requestSignal?.aborted).toBe(true);
   });
 

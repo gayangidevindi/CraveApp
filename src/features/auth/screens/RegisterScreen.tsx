@@ -26,6 +26,11 @@ import {
   type RegistrationFormData,
 } from '../schemas/authSchemas';
 import { clearRegistrationFeedback, submitRegistration } from '../state/authActions';
+import { startRegistrationDiagnostic } from '../services/authDiagnostics';
+import {
+  getRegistrationLoginParams,
+  registrationSuccessContent,
+} from '../utils/registrationPresentation';
 import type { RegistrationRequest } from '../types/authTypes';
 import { useAppDispatch, useAppSelector } from '../../../store/hooks';
 import { CustomButton } from '../../../shared/components/CustomButton';
@@ -115,7 +120,22 @@ export function RegisterScreen({ navigation }: Props) {
   };
 
   const continueToLogin = () => {
-    navigation.navigate('Login', { username: getValues('username').trim() });
+    dispatch(clearRegistrationFeedback());
+    navigation.navigate(
+      'Login',
+      getRegistrationLoginParams(getValues('username')),
+    );
+  };
+
+  const submitForm = () => {
+    const finish = startRegistrationDiagnostic('registration-form');
+    void handleSubmit(
+      async (values) => {
+        finish('completed');
+        await onSubmit(values);
+      },
+      () => finish('validation-failed'),
+    )();
   };
 
   return (
@@ -310,9 +330,7 @@ export function RegisterScreen({ navigation }: Props) {
 
             <CustomButton
               title="Create account"
-              onPress={() => {
-                void handleSubmit(onSubmit)();
-              }}
+              onPress={submitForm}
               loading={isLoading}
               loadingText="Creating your account..."
               disabled={isLoading}
@@ -363,10 +381,10 @@ export function RegisterScreen({ navigation }: Props) {
               />
             </View>
             <Text style={styles.successTitle} accessibilityRole="header">
-              Account created!
+              {registrationSuccessContent.title}
             </Text>
             <Text style={styles.successDescription}>
-              Welcome to CraveApp. Your cooking journey starts here.
+              {registrationSuccessContent.message}
             </Text>
             <Text
               style={styles.successNote}
@@ -378,7 +396,7 @@ export function RegisterScreen({ navigation }: Props) {
                 'Your account is saved on this device. Use your username to sign in.'}
             </Text>
             <CustomButton
-              title="Continue to login"
+              title={registrationSuccessContent.continueLabel}
               onPress={continueToLogin}
               style={styles.successButton}
             />

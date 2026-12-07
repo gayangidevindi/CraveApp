@@ -17,11 +17,13 @@ import {
   signOutSucceeded,
 } from '../../../store/authSlice';
 import {
+  AuthApiError,
   getAuthErrorMessage,
   loginWithDummyJson,
   registerWithDummyJson,
   restoreSavedSession,
 } from '../services/authApi';
+import { measureRegistrationStage } from '../services/authDiagnostics';
 import {
   loginWithLocalCredentials,
   registerLocalUser,
@@ -42,6 +44,18 @@ import type {
 
 const REGISTRATION_NOTICE =
   'Your account is saved on this device. Use your username to sign in.';
+
+function getOptionalRegistrationNotice(error: unknown): string {
+  if (error instanceof AuthApiError && error.code === 'timeout') {
+    return 'Your account is saved on this device. The registration service timed out, but you can still sign in.';
+  }
+
+  if (error instanceof TypeError) {
+    return 'Your account is saved on this device. The registration service could not be reached, but you can still sign in.';
+  }
+
+  return 'Your account is saved on this device. The registration service was unavailable, but you can still sign in.';
+}
 
 export const restoreAuthSession =
   () =>
@@ -156,19 +170,24 @@ export const submitRegistration =
     dispatch(registrationStarted());
 
     try {
-      await registerLocalUser(registration);
+      await measureRegistrationStage('create-local-account', () =>
+        registerLocalUser(registration),
+      );
     } catch (error) {
       dispatch(registrationFailed(getAuthErrorMessage(error)));
       return;
     }
 
+    let successNotice = REGISTRATION_NOTICE;
     try {
-      await registerWithDummyJson(registration);
-    } catch {
-      // The local account remains usable when the simulated endpoint is unavailable.
+      await measureRegistrationStage('dummyjson-simulated-registration', () =>
+        registerWithDummyJson(registration),
+      );
+    } catch (error) {
+      successNotice = getOptionalRegistrationNotice(error);
     }
 
-    dispatch(registrationSucceeded(REGISTRATION_NOTICE));
+    dispatch(registrationSucceeded(successNotice));
   };
 
 export const signOut =

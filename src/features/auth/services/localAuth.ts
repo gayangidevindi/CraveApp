@@ -6,6 +6,7 @@ import * as Crypto from 'expo-crypto';
 import { z } from 'zod';
 
 import type { AuthUser, RegistrationRequest } from '../types/authTypes';
+import { measureRegistrationStage } from './authDiagnostics';
 
 const LOCAL_USERS_KEY = 'craveapp.auth.local-users.v1';
 const PASSWORD_HASH_ITERATIONS = 600_000;
@@ -69,7 +70,14 @@ export class LocalAuthError extends Error {
 type LocalAccount = z.infer<typeof localAccountSchema>;
 
 async function readLocalAccounts(): Promise<LocalAccount[]> {
-  const storedAccounts = await AsyncStorage.getItem(LOCAL_USERS_KEY);
+  let storedAccounts: string | null;
+  try {
+    storedAccounts = await AsyncStorage.getItem(LOCAL_USERS_KEY);
+  } catch {
+    throw new LocalAuthError(
+      'We could not access saved accounts on this device. Please try again.',
+    );
+  }
 
   if (storedAccounts === null) {
     return [];
@@ -136,19 +144,29 @@ function createLocalUserId(accounts: LocalAccount[]): number {
 export async function registerLocalUser(
   registration: RegistrationRequest,
 ): Promise<AuthUser> {
-  const parsedRegistration = localRegistrationSchema.safeParse(registration);
+  const parsedRegistration = await measureRegistrationStage(
+    'validate-local-account-details',
+    async () => {
+      const parsed = localRegistrationSchema.safeParse(registration);
 
-  if (!parsedRegistration.success) {
-    throw new LocalAuthError(
-      parsedRegistration.error.issues[0]?.message ??
-        'Check the registration details and try again.',
-    );
-  }
+      if (!parsed.success) {
+        throw new LocalAuthError(
+          parsed.error.issues[0]?.message ??
+            'Check the registration details and try again.',
+        );
+      }
 
-  const normalizedRegistration = parsedRegistration.data;
+      return parsed.data;
+    },
+  );
+
+  const normalizedRegistration = parsedRegistration;
   const usernameKey = normalizedRegistration.username.toLowerCase();
   const emailKey = normalizedRegistration.email.toLowerCase();
-  const accounts = await readLocalAccounts();
+  const accounts = await measureRegistrationStage(
+    'read-local-account-storage',
+    readLocalAccounts,
+  );
 
   if (
     accounts.some(
@@ -165,24 +183,24 @@ export async function registerLocalUser(
   const existingSalts = new Set(
     accounts.map(({ password }) => password.salt),
   );
-  let saltHex: string | null = null;
+  const saltHex = await measureRegistrationStage(
+    'generate-password-salt',
+    async () => {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const candidate = bytesToHex(
+          await Crypto.getRandomBytesAsync(PASSWORD_SALT_BYTES),
+        );
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const candidate = bytesToHex(
-      await Crypto.getRandomBytesAsync(PASSWORD_SALT_BYTES),
-    );
+        if (!existingSalts.has(candidate)) {
+          return candidate;
+        }
+      }
 
-    if (!existingSalts.has(candidate)) {
-      saltHex = candidate;
-      break;
-    }
-  }
-
-  if (saltHex === null) {
-    throw new LocalAuthError(
-      'We could not create your account securely. Please try again.',
-    );
-  }
+      throw new LocalAuthError(
+        'We could not create your account securely. Please try again.',
+      );
+    },
+  );
 
   const user: AuthUser = {
     id: createLocalUserId(accounts),
@@ -191,24 +209,37 @@ export async function registerLocalUser(
     firstName: normalizedRegistration.firstName,
     lastName: normalizedRegistration.lastName,
   };
+  const passwordHash = await measureRegistrationStage(
+    'derive-password-hash',
+    () =>
+      derivePasswordHash(
+        normalizedRegistration.password,
+        hexToBytes(saltHex),
+        PASSWORD_HASH_ITERATIONS,
+      ),
+  );
   const account: LocalAccount = {
     user,
     password: {
       algorithm: 'PBKDF2-SHA256',
       iterations: PASSWORD_HASH_ITERATIONS,
       salt: saltHex,
-      hash: await derivePasswordHash(
-        normalizedRegistration.password,
-        hexToBytes(saltHex),
-        PASSWORD_HASH_ITERATIONS,
-      ),
+      hash: passwordHash,
     },
   };
 
-  await AsyncStorage.setItem(
-    LOCAL_USERS_KEY,
-    JSON.stringify([...accounts, account]),
-  );
+  await measureRegistrationStage('save-local-account', async () => {
+    try {
+      await AsyncStorage.setItem(
+        LOCAL_USERS_KEY,
+        JSON.stringify([...accounts, account]),
+      );
+    } catch {
+      throw new LocalAuthError(
+        'We could not save your account on this device. Please check available storage and try again.',
+      );
+    }
+  });
 
   return user;
 }

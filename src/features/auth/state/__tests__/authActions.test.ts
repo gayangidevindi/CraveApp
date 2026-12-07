@@ -10,6 +10,7 @@ import {
 import type { AppDispatch, RootState } from '../../../../store/store';
 import type { AuthSession, AuthUser } from '../../types/authTypes';
 import {
+  AuthApiError,
   getAuthErrorMessage,
   loginWithDummyJson,
   registerWithDummyJson,
@@ -30,6 +31,20 @@ import {
 } from '../authActions';
 
 jest.mock('../../services/authApi', () => ({
+  AuthApiError: class AuthApiError extends Error {
+    readonly status?: number;
+    readonly code: 'timeout' | 'response';
+
+    constructor(
+      message: string,
+      httpStatus?: number,
+      errorCode: 'timeout' | 'response' = 'response',
+    ) {
+      super(message);
+      this.status = httpStatus;
+      this.code = errorCode;
+    }
+  },
   getAuthErrorMessage: jest.fn((error: unknown) =>
     error instanceof Error ? error.message : 'Authentication failed.',
   ),
@@ -170,7 +185,7 @@ describe('auth actions', () => {
     expect(simulatedRegistration).toHaveBeenCalledWith(registration);
     expect(actions).toContainEqual(
       registrationSucceeded(
-        'Your account is saved on this device. Use your username to sign in.',
+        'Your account is saved on this device. The registration service could not be reached, but you can still sign in.',
       ),
     );
   });
@@ -199,7 +214,7 @@ describe('auth actions', () => {
   it('completes local registration when the registration request times out', async () => {
     registerLocal.mockResolvedValue(user);
     simulatedRegistration.mockRejectedValue(
-      new Error('Registration request timed out.'),
+      new AuthApiError('Private timeout details', undefined, 'timeout'),
     );
     const { actions, dispatch } = createDispatch();
 
@@ -213,8 +228,50 @@ describe('auth actions', () => {
 
     expect(actions).toContainEqual(
       registrationSucceeded(
-        'Your account is saved on this device. Use your username to sign in.',
+        'Your account is saved on this device. The registration service timed out, but you can still sign in.',
       ),
+    );
+  });
+
+  it('explains a DummyJSON timeout while keeping the created local account usable', async () => {
+    registerLocal.mockResolvedValue(user);
+    simulatedRegistration.mockRejectedValue(
+      new AuthApiError('Private timeout details', undefined, 'timeout'),
+    );
+    const { actions, dispatch } = createDispatch();
+
+    await submitRegistration({
+      firstName: 'Alex',
+      lastName: 'Crave',
+      username: user.username,
+      email: user.email,
+      password: credentials.password,
+    })(dispatch);
+
+    expect(actions).toContainEqual(
+      registrationSucceeded(
+        'Your account is saved on this device. The registration service timed out, but you can still sign in.',
+      ),
+    );
+  });
+
+  it('reports local account storage failures and returns registration to a failed state', async () => {
+    registerLocal.mockRejectedValue(
+      new Error('We could not save your account on this device.'),
+    );
+    const { actions, dispatch } = createDispatch();
+
+    await submitRegistration({
+      firstName: 'Alex',
+      lastName: 'Crave',
+      username: user.username,
+      email: user.email,
+      password: credentials.password,
+    })(dispatch);
+
+    expect(simulatedRegistration).not.toHaveBeenCalled();
+    expect(actions).toContainEqual(
+      registrationFailed('We could not save your account on this device.'),
     );
   });
 

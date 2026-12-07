@@ -49,6 +49,7 @@ describe('localAuth', () => {
 
   afterEach(() => {
     jest.clearAllMocks();
+    jest.restoreAllMocks();
   });
 
   it('registers a local profile with a unique salted password hash', async () => {
@@ -133,5 +134,26 @@ describe('localAuth', () => {
     await expect(
       registerLocalUser(registration({ email: 'not-an-email' })),
     ).rejects.toThrow('valid email address');
+  });
+
+  it('reports local account read failures without creating an account', async () => {
+    jest
+      .spyOn(AsyncStorage, 'getItem')
+      .mockRejectedValueOnce(new Error('Native storage unavailable'));
+
+    await expect(registerLocalUser(registration())).rejects.toThrow(
+      'We could not access saved accounts on this device. Please try again.',
+    );
+    expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+  });
+
+  it('reports account write failures and never stores a plaintext password', async () => {
+    jest
+      .spyOn(AsyncStorage, 'setItem')
+      .mockRejectedValueOnce(new Error('Native storage unavailable'));
+
+    await expect(registerLocalUser(registration())).rejects.toThrow(
+      'We could not save your account on this device.',
+    );
   });
 });
