@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import type { Meal } from './mealApi';
 import { uniqueRecipesById } from '../utils/normalizeRecipeData';
+import { getLegacyUserStorageId } from '../../../shared/utils/userStorage';
 
 const STORAGE_PREFIX = 'craveapp.recipes.recently-viewed.v1.';
 const MAX_RECENTLY_VIEWED = 12;
@@ -23,7 +24,16 @@ function getStorageKey(userId: string): string {
 }
 
 export async function readRecentlyViewed(userId: string): Promise<Meal[]> {
-  const storedValue = await AsyncStorage.getItem(getStorageKey(userId));
+  let storedValue = await AsyncStorage.getItem(getStorageKey(userId));
+  if (storedValue === null) {
+    const legacyUserId = getLegacyUserStorageId(userId);
+    if (legacyUserId !== null) {
+      storedValue = await AsyncStorage.getItem(getStorageKey(legacyUserId));
+      if (storedValue !== null) {
+        await AsyncStorage.setItem(getStorageKey(userId), storedValue);
+      }
+    }
+  }
   if (storedValue === null) {
     return [];
   }
