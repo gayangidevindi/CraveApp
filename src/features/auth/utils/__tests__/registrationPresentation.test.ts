@@ -13,9 +13,9 @@ describe('registration presentation', () => {
     });
   });
 
-  it('passes only the trimmed username to Login', () => {
-    expect(getRegistrationLoginParams('  newcook  ')).toEqual({
-      username: 'newcook',
+  it('passes the registered username to Login without credentials', () => {
+    expect(getRegistrationLoginParams('  NewCook  ')).toEqual({
+      username: 'NewCook',
     });
   });
 });

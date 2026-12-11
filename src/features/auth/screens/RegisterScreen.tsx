@@ -25,7 +25,10 @@ import {
   registrationSchema,
   type RegistrationFormData,
 } from '../schemas/authSchemas';
-import { clearRegistrationFeedback, submitRegistration } from '../state/authActions';
+import {
+  clearRegistrationFeedback,
+  submitRegistration,
+} from '../state/authActions';
 import { startRegistrationDiagnostic } from '../services/authDiagnostics';
 import {
   getRegistrationLoginParams,
@@ -44,6 +47,7 @@ export function RegisterScreen({ navigation }: Props) {
   const dispatch = useAppDispatch();
   const reduceMotion = useReducedMotion();
   const {
+    error: authenticationError,
     registrationStatus,
     registrationMessage,
     registrationError,
@@ -134,7 +138,15 @@ export function RegisterScreen({ navigation }: Props) {
         finish('completed');
         await onSubmit(values);
       },
-      () => finish('validation-failed'),
+      (errors) => {
+        finish('validation-failed');
+        if (__DEV__) {
+          console.info(
+            '[auth.registration] invalid fields:',
+            Object.keys(errors),
+          );
+        }
+      },
     )();
   };
 
@@ -183,8 +195,10 @@ export function RegisterScreen({ navigation }: Props) {
               <Text style={styles.subtitle}>Start your cooking journey.</Text>
             </View>
 
-            {registrationError ? (
-              <AuthNotice message={registrationError} />
+            {registrationError || authenticationError ? (
+              <AuthNotice
+                message={registrationError ?? authenticationError ?? ''}
+              />
             ) : null}
             <View style={styles.fields}>
               <Controller
@@ -330,13 +344,12 @@ export function RegisterScreen({ navigation }: Props) {
 
             <CustomButton
               title="Create account"
-              onPress={submitForm}
+              onPress={() => submitForm()}
               loading={isLoading}
               loadingText="Creating your account..."
               disabled={isLoading}
               style={styles.submitButton}
             />
-
             <View style={styles.loginLink}>
               <Text style={styles.linkPrompt}>Already registered?</Text>
               <Pressable

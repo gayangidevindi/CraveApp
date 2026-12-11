@@ -18,7 +18,10 @@ import type { AuthStackParamList } from '../../../navigation/types';
 import { AuthNotice } from '../components/AuthNotice';
 import { AuthPhotoHeader } from '../components/AuthPhotoHeader';
 import { loginSchema, type LoginFormData } from '../schemas/authSchemas';
-import { clearAuthError, submitLogin } from '../state/authActions';
+import {
+  clearAuthError,
+  submitLogin,
+} from '../state/authActions';
 import { useAppDispatch, useAppSelector } from '../../../store/hooks';
 import { CustomButton } from '../../../shared/components/CustomButton';
 import { CustomInput } from '../../../shared/components/CustomInput';
@@ -105,8 +108,8 @@ export function LoginScreen({ navigation, route }: Props) {
                 name="username"
                 render={({ field, fieldState }) => (
                   <CustomInput
-                    label="Username"
-                    placeholder="Enter your username"
+                    label="Email or username"
+                    placeholder="Username, emilys, or you@example.com"
                     icon="user"
                     autoCapitalize="none"
                     autoCorrect={false}
