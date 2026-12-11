@@ -1,0 +1,63 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owns(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function validAccount() {
+      return request.resource.data.keys().hasOnly([
+          'uid',
+          'fullName',
+          'username',
+          'email',
+          'provider',
+          'photoURL',
+          'createdAt',
+          'lastLoginAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'uid',
+          'fullName',
+          'email',
+          'provider',
+          'createdAt',
+          'lastLoginAt'
+        ])
+        && request.resource.data.uid is string
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 2
+        && request.resource.data.fullName.size() <= 80
+        && request.resource.data.email is string
+        && request.resource.data.email.size() <= 254
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.provider == 'password'
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.lastLoginAt is timestamp
+        && (
+          !('username' in request.resource.data)
+          || (
+            request.resource.data.username is string
+            && request.resource.data.username.matches('^[A-Za-z0-9_.-]{3,30}$')
+          )
+        )
+        && (
+          !('photoURL' in request.resource.data)
+          || (
+            request.resource.data.photoURL is string
+            && request.resource.data.photoURL.size() <= 2048
+          )
+        );
+    }
+
+    match /users/{uid} {
+      allow read: if owns(uid);
+      allow create: if owns(uid) && validAccount();
+      allow update: if owns(uid)
+        && validAccount()
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if owns(uid);
+    }
+  }
+}
