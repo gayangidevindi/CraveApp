@@ -16,6 +16,7 @@ import {
   signOutStarted,
   signOutSucceeded,
 } from '../../../store/authSlice';
+import { logFirebaseDiagnostic } from '../../../firebase/diagnostics';
 import {
   AuthApiError,
   getAuthErrorMessage,
@@ -30,32 +31,30 @@ import {
   restoreLocalUser,
 } from '../services/localAuth';
 import {
+  awaitFirebaseAuthReady,
+  FirebaseAuthServiceError,
+  getFirebaseAuthUser,
+  getFirebaseCurrentUser,
+  getFirebaseError,
+  loginWithFirebase,
+  signOutFirebase,
+} from '../services/firebaseAuth';
+import {
   clearAuthTokens,
   readAuthTokens,
   readLocalSessionUserId,
-  saveLocalSessionUserId,
   saveAuthTokens,
+  saveLocalSessionUserId,
 } from '../services/authStorage';
 import type { LoginFormData } from '../schemas/authSchemas';
 import type {
   AuthSession,
+  AuthUser,
   RegistrationRequest,
 } from '../types/authTypes';
 
 const REGISTRATION_NOTICE =
   'Your account is saved on this device. Use your username to sign in.';
-
-function getOptionalRegistrationNotice(error: unknown): string {
-  if (error instanceof AuthApiError && error.code === 'timeout') {
-    return 'Your account is saved on this device. The registration service timed out, but you can still sign in.';
-  }
-
-  if (error instanceof TypeError) {
-    return 'Your account is saved on this device. The registration service could not be reached, but you can still sign in.';
-  }
-
-  return 'Your account is saved on this device. The registration service was unavailable, but you can still sign in.';
-}
 
 export const restoreAuthSession =
   () =>
@@ -69,6 +68,23 @@ export const restoreAuthSession =
 
     dispatch(sessionRestoreStarted());
     try {
+      await awaitFirebaseAuthReady();
+      const firebaseUser = getFirebaseCurrentUser();
+      if (firebaseUser !== null) {
+        const hasEmailPasswordProvider = firebaseUser.providerData.some(
+          ({ providerId }) => providerId === 'password',
+        );
+        if (hasEmailPasswordProvider) {
+          await clearAuthTokens();
+          dispatch(
+            sessionRestoreSucceeded(await getFirebaseAuthUser(firebaseUser)),
+          );
+          return;
+        }
+
+        await signOutFirebase();
+      }
+
       const localUserId = await readLocalSessionUserId();
       if (localUserId !== null) {
         const localUser = await restoreLocalUser(localUserId);
@@ -89,7 +105,6 @@ export const restoreAuthSession =
       }
 
       const session = await restoreSavedSession(tokens);
-
       if (session === null) {
         await clearAuthTokens();
         dispatch(sessionRestoreSucceeded(null));
@@ -105,7 +120,14 @@ export const restoreAuthSession =
 
       dispatch(sessionRestoreSucceeded(session.user));
     } catch (error) {
-      dispatch(sessionRestoreFailed(getAuthErrorMessage(error)));
+      logFirebaseDiagnostic('firebase-session-restore', error);
+      dispatch(
+        sessionRestoreFailed(
+          error instanceof FirebaseAuthServiceError
+            ? error.message
+            : getAuthErrorMessage(error),
+        ),
+      );
     }
   };
 
@@ -120,41 +142,63 @@ export const submitLogin =
     }
 
     dispatch(authenticationStarted());
+    const identifier = credentials.username.trim();
 
-    let session: AuthSession | null = null;
-    let dummyJsonError: unknown = null;
-
+    let localUser: AuthUser | null;
     try {
-      session = await loginWithDummyJson(credentials);
+      localUser = await loginWithLocalCredentials(credentials);
     } catch (error) {
-      dummyJsonError = error;
+      dispatch(authenticationFailed(getAuthErrorMessage(error, 'login')));
+      return;
     }
 
-    if (session !== null) {
+    if (localUser !== null) {
       try {
+        if (typeof localUser.id !== 'number') {
+          throw new Error('The saved local account ID is invalid.');
+        }
+        await signOutFirebase();
+        await saveLocalSessionUserId(localUser.id);
+        dispatch(authenticationSucceeded(localUser));
+      } catch (error) {
+        dispatch(authenticationFailed(getAuthErrorMessage(error, 'login')));
+      }
+      return;
+    }
+
+    if (identifier.includes('@')) {
+      try {
+        await clearAuthTokens();
+        dispatch(
+          authenticationSucceeded(
+            await loginWithFirebase(identifier, credentials.password),
+          ),
+        );
+      } catch (error) {
+        logFirebaseDiagnostic('firebase-email-login', error);
+        dispatch(authenticationFailed(getFirebaseError(error).message));
+      }
+      return;
+    }
+
+    let session: AuthSession;
+    try {
+      session = await loginWithDummyJson({
+        username: identifier,
+        password: credentials.password,
+      });
+    } catch (error) {
+      dispatch(authenticationFailed(getAuthErrorMessage(error, 'login')));
+      return;
+    }
+
+    try {
+      await signOutFirebase();
       await saveAuthTokens(session.tokens);
       dispatch(authenticationSucceeded(session.user));
-      } catch (error) {
-      dispatch(authenticationFailed(getAuthErrorMessage(error, 'login')));
-      }
-      return;
-    }
-
-    try {
-      const localUser = await loginWithLocalCredentials(credentials);
-      if (localUser !== null) {
-      await saveLocalSessionUserId(localUser.id);
-      dispatch(authenticationSucceeded(localUser));
-      return;
-      }
     } catch (error) {
       dispatch(authenticationFailed(getAuthErrorMessage(error, 'login')));
-      return;
     }
-
-    dispatch(
-      authenticationFailed(getAuthErrorMessage(dummyJsonError, 'login')),
-    );
   };
 
 export const submitRegistration =
@@ -178,27 +222,41 @@ export const submitRegistration =
       return;
     }
 
-    let successNotice = REGISTRATION_NOTICE;
-    try {
-      await measureRegistrationStage('dummyjson-simulated-registration', () =>
-        registerWithDummyJson(registration),
-      );
-    } catch (error) {
-      successNotice = getOptionalRegistrationNotice(error);
-    }
-
-    dispatch(registrationSucceeded(successNotice));
+    const dummyJsonRegistration = measureRegistrationStage(
+      'dummyjson-simulated-registration',
+      () => registerWithDummyJson(registration),
+    );
+    dispatch(registrationSucceeded(REGISTRATION_NOTICE));
+    void dummyJsonRegistration.catch((error: unknown) => {
+      if (__DEV__ && process.env.NODE_ENV !== 'test') {
+        console.warn(
+          '[auth.registration] optional DummyJSON registration failed',
+          error instanceof AuthApiError
+            ? { code: error.code, status: error.status }
+            : { kind: error instanceof TypeError ? 'network' : 'request' },
+        );
+      }
+    });
   };
 
 export const signOut =
   () =>
-  async (dispatch: AppDispatch): Promise<void> => {
+  async (
+    dispatch: AppDispatch,
+    getState?: () => RootState,
+  ): Promise<void> => {
     dispatch(signOutStarted());
 
     try {
-      await clearAuthTokens();
+      if (getState?.().auth.user?.provider === 'firebase') {
+        await signOutFirebase();
+      } else {
+        await clearAuthTokens();
+        await signOutFirebase();
+      }
       dispatch(signOutSucceeded());
     } catch (error) {
+      logFirebaseDiagnostic('firebase-signout', error);
       dispatch(signOutFailed(getAuthErrorMessage(error)));
     }
   };

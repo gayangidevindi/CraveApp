@@ -8,10 +8,12 @@ import {
   signOutSucceeded,
 } from '../../../../store/authSlice';
 import type { AppDispatch, RootState } from '../../../../store/store';
-import type { AuthSession, AuthUser } from '../../types/authTypes';
 import {
-  AuthApiError,
-  getAuthErrorMessage,
+  getAuthStorageId,
+  type AuthSession,
+  type AuthUser,
+} from '../../types/authTypes';
+import {
   loginWithDummyJson,
   registerWithDummyJson,
 } from '../../services/authApi';
@@ -19,6 +21,10 @@ import {
   loginWithLocalCredentials,
   registerLocalUser,
 } from '../../services/localAuth';
+import {
+  loginWithFirebase,
+  signOutFirebase,
+} from '../../services/firebaseAuth';
 import {
   clearAuthTokens,
   saveAuthTokens,
@@ -32,17 +38,8 @@ import {
 
 jest.mock('../../services/authApi', () => ({
   AuthApiError: class AuthApiError extends Error {
-    readonly status?: number;
-    readonly code: 'timeout' | 'response';
-
-    constructor(
-      message: string,
-      httpStatus?: number,
-      errorCode: 'timeout' | 'response' = 'response',
-    ) {
+    constructor(message: string, _status?: number, readonly code = 'response') {
       super(message);
-      this.status = httpStatus;
-      this.code = errorCode;
     }
   },
   getAuthErrorMessage: jest.fn((error: unknown) =>
@@ -51,6 +48,22 @@ jest.mock('../../services/authApi', () => ({
   loginWithDummyJson: jest.fn(),
   registerWithDummyJson: jest.fn(),
   restoreSavedSession: jest.fn(),
+}));
+
+jest.mock('../../../../firebase/diagnostics', () => ({
+  logFirebaseDiagnostic: jest.fn(),
+}));
+
+jest.mock('../../services/firebaseAuth', () => ({
+  FirebaseAuthServiceError: class FirebaseAuthServiceError extends Error {},
+  awaitFirebaseAuthReady: jest.fn(),
+  getFirebaseAuthUser: jest.fn(),
+  getFirebaseCurrentUser: jest.fn(() => null),
+  getFirebaseError: jest.fn((error: unknown) =>
+    error instanceof Error ? error : new Error('Firebase failed.'),
+  ),
+  loginWithFirebase: jest.fn(),
+  signOutFirebase: jest.fn(),
 }));
 
 jest.mock('../../services/localAuth', () => ({
@@ -67,16 +80,30 @@ jest.mock('../../services/authStorage', () => ({
   saveLocalSessionUserId: jest.fn(),
 }));
 
-const user: AuthUser = {
+const dummyUser: AuthUser = {
+  id: 123,
+  provider: 'dummyjson',
+  username: 'emilys',
+  email: 'emily@example.com',
+  firstName: 'Emily',
+  lastName: 'Johnson',
+};
+const localUser: AuthUser = {
+  ...dummyUser,
   id: -1,
+  provider: 'local',
   username: 'alexcrave',
-  email: 'alex@example.com',
+};
+const firebaseUser: AuthUser = {
+  ...dummyUser,
+  id: 'firebase-uid',
+  provider: 'firebase',
+};
+const registration = {
   firstName: 'Alex',
   lastName: 'Crave',
-};
-
-const credentials = {
   username: 'alexcrave',
+  email: 'alex@example.com',
   password: 'secure-password-1',
 };
 
@@ -86,124 +113,153 @@ function createDispatch() {
     actions.push(action);
     return action;
   }) as AppDispatch;
-
   return { actions, dispatch };
 }
 
 describe('auth actions', () => {
   const dummyLogin = jest.mocked(loginWithDummyJson);
-  const simulatedRegistration = jest.mocked(registerWithDummyJson);
   const localLogin = jest.mocked(loginWithLocalCredentials);
-  const registerLocal = jest.mocked(registerLocalUser);
-  const mapAuthError = jest.mocked(getAuthErrorMessage);
+  const localRegister = jest.mocked(registerLocalUser);
+  const firebaseLogin = jest.mocked(loginWithFirebase);
+  const dummyRegister = jest.mocked(registerWithDummyJson);
   const saveTokens = jest.mocked(saveAuthTokens);
   const saveLocalUserId = jest.mocked(saveLocalSessionUserId);
   const clearTokens = jest.mocked(clearAuthTokens);
+  const firebaseSignOut = jest.mocked(signOutFirebase);
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mapAuthError.mockImplementation((error) =>
-      error instanceof Error ? error.message : 'Authentication failed.',
-    );
+    dummyLogin.mockRejectedValue(new Error('Incorrect username or password.'));
+    localLogin.mockResolvedValue(null);
+    localRegister.mockResolvedValue(localUser);
+    dummyRegister.mockResolvedValue(undefined);
     saveTokens.mockResolvedValue(undefined);
     saveLocalUserId.mockResolvedValue(undefined);
     clearTokens.mockResolvedValue(undefined);
-    simulatedRegistration.mockResolvedValue(undefined);
+    firebaseSignOut.mockResolvedValue(undefined);
   });
 
-  afterEach(() => {
-    jest.restoreAllMocks();
+  it('keeps existing numeric local storage IDs and isolates Firebase IDs', () => {
+    expect(getAuthStorageId(localUser)).toBe('-1');
+    expect(getAuthStorageId(dummyUser)).toBe('123');
+    expect(getAuthStorageId(firebaseUser)).toBe('firebase:firebase-uid');
   });
 
-  it('does not start a second login request while authentication is in progress', async () => {
+  it('does not start another login while authentication is in progress', async () => {
     const { actions, dispatch } = createDispatch();
     const getState = () =>
       ({
         auth: { status: 'authenticating' },
       }) as unknown as RootState;
 
-    await submitLogin(credentials)(dispatch, getState);
+    await submitLogin({
+      username: 'emilys',
+      password: 'emilyspass',
+    })(dispatch, getState);
 
-    expect(dummyLogin).not.toHaveBeenCalled();
-    expect(localLogin).not.toHaveBeenCalled();
     expect(actions).toHaveLength(0);
+    expect(dummyLogin).not.toHaveBeenCalled();
   });
 
-  it('allows login with valid DummyJSON credentials', async () => {
+  it('checks local identity before authenticating a Firebase email account', async () => {
+    firebaseLogin.mockResolvedValue(firebaseUser);
+    const { actions, dispatch } = createDispatch();
+
+    await submitLogin({
+      username: ' ALEX@EXAMPLE.COM ',
+      password: registration.password,
+    })(dispatch);
+
+    expect(clearTokens).toHaveBeenCalled();
+    expect(localLogin).toHaveBeenCalledWith({
+      username: ' ALEX@EXAMPLE.COM ',
+      password: registration.password,
+    });
+    expect(firebaseLogin).toHaveBeenCalledWith(
+      'ALEX@EXAMPLE.COM',
+      registration.password,
+    );
+    expect(dummyLogin).not.toHaveBeenCalled();
+    expect(actions).toContainEqual(authenticationSucceeded(firebaseUser));
+  });
+
+  it('authenticates a matching local account before sending credentials to DummyJSON', async () => {
+    localLogin.mockResolvedValue(localUser);
+    const { actions, dispatch } = createDispatch();
+
+    await submitLogin({
+      username: 'alexcrave',
+      password: registration.password,
+    })(dispatch);
+
+    expect(dummyLogin).not.toHaveBeenCalled();
+    expect(localLogin).toHaveBeenCalledWith({
+      username: 'alexcrave',
+      password: registration.password,
+    });
+    expect(saveLocalUserId).toHaveBeenCalledWith(-1);
+    expect(actions).toContainEqual(authenticationSucceeded(localUser));
+  });
+
+  it('does not send a known local account password to DummyJSON when it is incorrect', async () => {
+    localLogin.mockRejectedValue(new Error('Incorrect username or password.'));
+    const { actions, dispatch } = createDispatch();
+
+    await submitLogin({
+      username: 'alexcrave',
+      password: 'incorrect-password',
+    })(dispatch);
+
+    expect(localLogin).toHaveBeenCalled();
+    expect(dummyLogin).not.toHaveBeenCalled();
+    expect(actions).toContainEqual(
+      authenticationFailed('Incorrect username or password.'),
+    );
+  });
+
+  it('preserves the DummyJSON assignment login and secure token storage', async () => {
     const session: AuthSession = {
-      user: { ...user, id: 123 },
-      tokens: { accessToken: 'demo-access', refreshToken: 'demo-refresh' },
+      user: dummyUser,
+      tokens: { accessToken: 'access-token', refreshToken: 'refresh-token' },
     };
     dummyLogin.mockResolvedValue(session);
     const { actions, dispatch } = createDispatch();
 
-    await submitLogin(credentials)(dispatch);
+    await submitLogin({
+      username: 'emilys',
+      password: 'emilyspass',
+    })(dispatch);
 
+    expect(localLogin).toHaveBeenCalledWith({
+      username: 'emilys',
+      password: 'emilyspass',
+    });
+    expect(firebaseSignOut).toHaveBeenCalled();
     expect(saveTokens).toHaveBeenCalledWith(session.tokens);
-    expect(localLogin).not.toHaveBeenCalled();
-    expect(actions).toContainEqual(authenticationSucceeded(session.user));
+    expect(actions).toContainEqual(authenticationSucceeded(dummyUser));
   });
 
-  it('logs in a locally registered user when DummyJSON does not recognize them', async () => {
-    dummyLogin.mockRejectedValue(new Error('Invalid credentials.'));
-    localLogin.mockResolvedValue(user);
+  it('reports invalid credentials when neither username provider accepts them', async () => {
     const { actions, dispatch } = createDispatch();
 
-    await submitLogin(credentials)(dispatch);
+    await submitLogin({
+      username: 'unknown-user',
+      password: 'incorrect',
+    })(dispatch);
 
-    expect(localLogin).toHaveBeenCalledWith(credentials);
-    expect(saveLocalUserId).toHaveBeenCalledWith(user.id);
-    expect(actions).toContainEqual(authenticationSucceeded(user));
-  });
-
-  it('reports invalid credentials when neither login flow accepts them', async () => {
-    const error = new Error('Incorrect username or password.');
-    dummyLogin.mockRejectedValue(error);
-    localLogin.mockResolvedValue(null);
-    const { actions, dispatch } = createDispatch();
-
-    await submitLogin(credentials)(dispatch);
-
-    expect(actions).toContainEqual(authenticationFailed(error.message));
-  });
-
-  it('keeps local registration successful when DummyJSON is unavailable', async () => {
-    registerLocal.mockResolvedValue(user);
-    simulatedRegistration.mockRejectedValue(new TypeError('Network request failed.'));
-    const { actions, dispatch } = createDispatch();
-    const registration = {
-      firstName: 'Alex',
-      lastName: 'Crave',
-      username: user.username,
-      email: user.email,
-      password: credentials.password,
-    };
-
-    await submitRegistration(registration)(dispatch);
-
-    expect(registerLocal).toHaveBeenCalledWith(registration);
-    expect(simulatedRegistration).toHaveBeenCalledWith(registration);
+    expect(localLogin).toHaveBeenCalled();
     expect(actions).toContainEqual(
-      registrationSucceeded(
-        'Your account is saved on this device. The registration service could not be reached, but you can still sign in.',
-      ),
+      authenticationFailed('Incorrect username or password.'),
     );
   });
 
-  it('reports success after the local account is saved', async () => {
-    registerLocal.mockResolvedValue(user);
+  it('creates local accounts and keeps the optional DummyJSON registration request', async () => {
     const { actions, dispatch } = createDispatch();
 
-    await submitRegistration({
-      firstName: 'Alex',
-      lastName: 'Crave',
-      username: user.username,
-      email: user.email,
-      password: credentials.password,
-    })(dispatch);
+    await submitRegistration(registration)(dispatch);
 
-    expect(registerLocal).toHaveBeenCalledTimes(1);
-    expect(simulatedRegistration).toHaveBeenCalledTimes(1);
+    expect(localRegister).toHaveBeenCalledWith(registration);
+    expect(dummyRegister).toHaveBeenCalledWith(registration);
     expect(actions).toContainEqual(
       registrationSucceeded(
         'Your account is saved on this device. Use your username to sign in.',
@@ -211,117 +267,78 @@ describe('auth actions', () => {
     );
   });
 
-  it('completes local registration when the registration request times out', async () => {
-    registerLocal.mockResolvedValue(user);
-    simulatedRegistration.mockRejectedValue(
-      new AuthApiError('Private timeout details', undefined, 'timeout'),
+  it('does not delay local registration while the optional DummyJSON request is pending', async () => {
+    let resolveDummyRegistration: (() => void) | undefined;
+    dummyRegister.mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveDummyRegistration = resolve;
+      }),
     );
     const { actions, dispatch } = createDispatch();
 
-    await submitRegistration({
-      firstName: 'Alex',
-      lastName: 'Crave',
-      username: user.username,
-      email: user.email,
-      password: credentials.password,
-    })(dispatch);
+    await submitRegistration(registration)(dispatch);
 
+    expect(localRegister).toHaveBeenCalledWith(registration);
+    expect(dummyRegister).toHaveBeenCalledWith(registration);
     expect(actions).toContainEqual(
       registrationSucceeded(
-        'Your account is saved on this device. The registration service timed out, but you can still sign in.',
+        'Your account is saved on this device. Use your username to sign in.',
       ),
     );
+    resolveDummyRegistration?.();
   });
 
-  it('explains a DummyJSON timeout while keeping the created local account usable', async () => {
-    registerLocal.mockResolvedValue(user);
-    simulatedRegistration.mockRejectedValue(
-      new AuthApiError('Private timeout details', undefined, 'timeout'),
-    );
+  it('does not lose a local account if DummyJSON registration is unavailable', async () => {
+    dummyRegister.mockRejectedValue(new TypeError('network unavailable'));
     const { actions, dispatch } = createDispatch();
 
-    await submitRegistration({
-      firstName: 'Alex',
-      lastName: 'Crave',
-      username: user.username,
-      email: user.email,
-      password: credentials.password,
-    })(dispatch);
+    await submitRegistration(registration)(dispatch);
 
-    expect(actions).toContainEqual(
-      registrationSucceeded(
-        'Your account is saved on this device. The registration service timed out, but you can still sign in.',
-      ),
-    );
+    expect(localRegister).toHaveBeenCalled();
+    await Promise.resolve();
+    expect(actions.at(-1)).toMatchObject({
+      type: registrationSucceeded.type,
+      payload: 'Your account is saved on this device. Use your username to sign in.',
+    });
   });
 
-  it('reports local account storage failures and returns registration to a failed state', async () => {
-    registerLocal.mockRejectedValue(
-      new Error('We could not save your account on this device.'),
-    );
+  it('surfaces local registration errors and stops the loading state', async () => {
+    localRegister.mockRejectedValue(new Error('That username is already in use.'));
     const { actions, dispatch } = createDispatch();
 
-    await submitRegistration({
-      firstName: 'Alex',
-      lastName: 'Crave',
-      username: user.username,
-      email: user.email,
-      password: credentials.password,
-    })(dispatch);
+    await submitRegistration(registration)(dispatch);
 
-    expect(simulatedRegistration).not.toHaveBeenCalled();
+    expect(dummyRegister).not.toHaveBeenCalled();
     expect(actions).toContainEqual(
-      registrationFailed('We could not save your account on this device.'),
+      registrationFailed('That username is already in use.'),
     );
   });
 
-  it('does not submit registration twice while account creation is in progress', async () => {
+  it('does not submit local registration twice while it is in progress', async () => {
     const { actions, dispatch } = createDispatch();
     const getState = () =>
       ({
         auth: { registrationStatus: 'loading' },
       }) as unknown as RootState;
 
-    await submitRegistration({
-      firstName: 'Alex',
-      lastName: 'Crave',
-      username: user.username,
-      email: user.email,
-      password: credentials.password,
-    })(dispatch, getState);
+    await submitRegistration(registration)(dispatch, getState);
 
-    expect(registerLocal).not.toHaveBeenCalled();
-    expect(simulatedRegistration).not.toHaveBeenCalled();
     expect(actions).toHaveLength(0);
+    expect(localRegister).not.toHaveBeenCalled();
+    expect(dummyRegister).not.toHaveBeenCalled();
   });
 
-  it('returns a duplicate-account error from local registration', async () => {
-    registerLocal.mockRejectedValue(
-      new Error('That username or email is already in use.'),
-    );
+  it('clears only Firebase auth for a Firebase user on logout', async () => {
     const { actions, dispatch } = createDispatch();
+    const getState = () =>
+      ({
+        auth: { user: firebaseUser },
+      }) as unknown as RootState;
 
-    await submitRegistration({
-      firstName: 'Alex',
-      lastName: 'Crave',
-      username: user.username,
-      email: user.email,
-      password: credentials.password,
-    })(dispatch);
+    await signOut()(dispatch, getState);
 
-    expect(actions).toContainEqual(
-      registrationFailed(
-        'That username or email is already in use.',
-      ),
-    );
-  });
-
-  it('clears saved credentials and Redux authentication state on logout', async () => {
-    const { actions, dispatch } = createDispatch();
-
-    await signOut()(dispatch);
-
-    expect(clearTokens).toHaveBeenCalledTimes(1);
+    expect(firebaseSignOut).toHaveBeenCalled();
+    expect(clearTokens).not.toHaveBeenCalled();
     expect(actions).toContainEqual(signOutSucceeded());
   });
 });

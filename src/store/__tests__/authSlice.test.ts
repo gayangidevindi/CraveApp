@@ -10,6 +10,7 @@ import {
 
 const user = {
   id: 1,
+  provider: 'dummyjson' as const,
   username: 'emilys',
   email: 'emily@example.com',
   firstName: 'Emily',
