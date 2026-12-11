@@ -1,4 +1,12 @@
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { useRef } from 'react';
+import {
+  Modal,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+  type PressableInstance,
+} from 'react-native';
 
 import { CustomButton } from './CustomButton';
 import { useCraveThemeStyles } from '../theme/useCraveTheme';
@@ -27,6 +35,7 @@ export function ConfirmationDialog({
   confirmingLabel,
 }: ConfirmationDialogProps) {
   const { theme, styles } = useCraveThemeStyles(createStyles);
+  const cancelButtonRef = useRef<PressableInstance>(null);
 
   return (
     <Modal
@@ -34,6 +43,11 @@ export function ConfirmationDialog({
       transparent
       animationType="fade"
       statusBarTranslucent
+      onShow={() => {
+        if (Platform.OS === 'web') {
+          requestAnimationFrame(() => cancelButtonRef.current?.focus());
+        }
+      }}
       onRequestClose={() => {
         if (!confirming) {
           onCancel();
@@ -48,6 +62,7 @@ export function ConfirmationDialog({
           <Text style={styles.message}>{message}</Text>
           <View style={styles.actions}>
             <CustomButton
+              ref={cancelButtonRef}
               title={cancelLabel}
               variant="outline"
               onPress={onCancel}

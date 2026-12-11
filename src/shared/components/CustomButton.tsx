@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react';
+import { forwardRef, type ComponentProps } from 'react';
 import { Feather } from '@expo/vector-icons';
 import {
   ActivityIndicator,
@@ -7,6 +7,7 @@ import {
   Text,
   View,
   type PressableProps,
+  type PressableInstance,
   type StyleProp,
   type TextStyle,
   type ViewStyle,
@@ -29,55 +30,75 @@ export interface CustomButtonProps
   textStyle?: StyleProp<TextStyle>;
 }
 
-export function CustomButton({
-  title,
-  variant = 'primary',
-  loading = false,
-  loadingText,
-  icon,
-  iconPosition = 'left',
-  disabled = false,
-  accessibilityState,
-  style,
-  textStyle,
-  ...pressableProps
-}: CustomButtonProps) {
-  const { theme, styles } = useCraveThemeStyles(createStyles);
-  const isDisabled = disabled || loading;
-  const textColor =
-    variant === 'primary' ? theme.colors.onPrimary : theme.colors.darkBrown;
+export const CustomButton = forwardRef<PressableInstance, CustomButtonProps>(
+  function CustomButton(
+    {
+      title,
+      variant = 'primary',
+      loading = false,
+      loadingText,
+      icon,
+      iconPosition = 'left',
+      disabled = false,
+      accessibilityState,
+      style,
+      textStyle,
+      ...pressableProps
+    },
+    ref,
+  ) {
+    const { theme, styles } = useCraveThemeStyles(createStyles);
+    const isDisabled = disabled || loading;
+    const textColor =
+      variant === 'primary' ? theme.colors.onPrimary : theme.colors.darkBrown;
 
-  const buttonIcon = icon ? (
-    <Feather
-      name={icon}
-      size={18}
-      color={textColor}
-      accessible={false}
-    />
-  ) : null;
+    const buttonIcon = icon ? (
+      <Feather
+        name={icon}
+        size={18}
+        color={textColor}
+        accessible={false}
+      />
+    ) : null;
 
-  return (
-    <Pressable
-      {...pressableProps}
-      accessibilityRole="button"
-      accessibilityState={{
-        ...accessibilityState,
-        disabled: isDisabled,
-        busy: loading,
-      }}
-      disabled={isDisabled}
-      style={({ pressed }) => [
-        styles.button,
-        styles[variant],
-        isDisabled && styles.disabled,
-        pressed && !isDisabled && styles.pressed,
-        style,
-      ]}
-    >
-      {loading ? (
-        <View style={styles.loadingContent}>
-          <ActivityIndicator color={textColor} accessible={false} />
-          {loadingText ? (
+    return (
+      <Pressable
+        {...pressableProps}
+        ref={ref}
+        accessibilityRole="button"
+        accessibilityState={{
+          ...accessibilityState,
+          disabled: isDisabled,
+          busy: loading,
+        }}
+        disabled={isDisabled}
+        style={({ pressed }) => [
+          styles.button,
+          styles[variant],
+          isDisabled && styles.disabled,
+          pressed && !isDisabled && styles.pressed,
+          style,
+        ]}
+      >
+        {loading ? (
+          <View style={styles.loadingContent}>
+            <ActivityIndicator color={textColor} accessible={false} />
+            {loadingText ? (
+              <Text
+                style={[
+                  styles.text,
+                  { color: textColor },
+                  isDisabled && styles.disabledText,
+                  textStyle,
+                ]}
+              >
+                {loadingText}
+              </Text>
+            ) : null}
+          </View>
+        ) : (
+          <>
+            {iconPosition === 'left' ? buttonIcon : null}
             <Text
               style={[
                 styles.text,
@@ -86,29 +107,15 @@ export function CustomButton({
                 textStyle,
               ]}
             >
-              {loadingText}
+              {title}
             </Text>
-          ) : null}
-        </View>
-      ) : (
-        <>
-          {iconPosition === 'left' ? buttonIcon : null}
-          <Text
-            style={[
-              styles.text,
-              { color: textColor },
-              isDisabled && styles.disabledText,
-              textStyle,
-            ]}
-          >
-            {title}
-          </Text>
-          {iconPosition === 'right' ? buttonIcon : null}
-        </>
-      )}
-    </Pressable>
-  );
-}
+            {iconPosition === 'right' ? buttonIcon : null}
+          </>
+        )}
+      </Pressable>
+    );
+  },
+);
 
 function createStyles(theme: import('../theme/theme').CraveTheme) {
   return StyleSheet.create({
