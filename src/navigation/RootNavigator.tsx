@@ -5,6 +5,7 @@ import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { restoreAuthSession } from '../features/auth/state/authActions';
 import { loadUserFavourites } from '../features/recipes/state/favouritesSlice';
 import { loadUserProfile } from '../features/profile/state/profileSlice';
+import { getAuthStorageId } from '../features/auth/types/authTypes';
 import { LoadingState } from '../shared/components/LoadingState';
 import { AuthNavigator } from './AuthNavigator';
 import { MainNavigator } from './MainNavigator';
@@ -15,7 +16,7 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 export function RootNavigator() {
   const dispatch = useAppDispatch();
   const { status, user } = useAppSelector((state) => state.auth);
-  const userId = user === null ? null : String(user.id);
+  const userId = user === null ? null : getAuthStorageId(user);
 
   useEffect(() => {
     void dispatch(restoreAuthSession());

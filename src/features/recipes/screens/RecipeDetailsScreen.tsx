@@ -3,6 +3,7 @@ import type { SerializedError } from '@reduxjs/toolkit';
 import type { FetchBaseQueryError } from '@reduxjs/toolkit/query';
 import { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   Image,
   Linking,
@@ -37,7 +38,10 @@ import {
 import { useAppDispatch, useAppSelector } from '../../../store/hooks';
 import { useCraveThemeStyles } from '../../../shared/theme/useCraveTheme';
 import { userMessages } from '../../../shared/constants/userMessages';
-import { useGetRecipeDetailsQuery } from '../services/mealApi';
+import {
+  useGetRecipeDetailsQuery,
+  useLazyGetRandomMealQuery,
+} from '../services/mealApi';
 import {
   readIngredientChecklist,
   saveIngredientChecklist,
@@ -48,6 +52,8 @@ import {
 } from '../utils/recipeDetails';
 import { extractCookingDuration } from '../utils/cookingMode';
 import { CookingModeModal } from '../components/CookingModeModal';
+import { getAuthStorageId } from '../../auth/types/authTypes';
+import type { ChatRecipeContext } from '../../chatbot/types/chatTypes';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'RecipeDetails'>;
 type QueryError = FetchBaseQueryError | SerializedError | undefined;
@@ -78,9 +84,10 @@ export function RecipeDetailsScreen({ navigation, route }: Props) {
   const [checklistSaving, setChecklistSaving] = useState(false);
   const [checklistError, setChecklistError] = useState<string | null>(null);
   const [cookingMode, setCookingMode] = useState(false);
+  const [requestRandomMeal, randomMealQuery] = useLazyGetRandomMealQuery();
   const recipeId = route.params.recipeId.trim();
   const user = useAppSelector((state) => state.auth.user);
-  const userId = user ? String(user.id) : null;
+  const userId = user ? getAuthStorageId(user) : null;
   const isOffline = useAppSelector((state) => state.network.isOffline);
   const favouritesState = useAppSelector((state) => state.favourites);
   const recentlyViewedState = useAppSelector((state) => state.recentlyViewed);
@@ -133,12 +140,16 @@ export function RecipeDetailsScreen({ navigation, route }: Props) {
   ]);
 
   const {
-    data: meal,
+    data: fetchedMeal,
     isError,
     isLoading,
     error,
     refetch,
   } = useGetRecipeDetailsQuery(recipeId, { skip: recipeId.length === 0 });
+  const cachedMeal = route.params.offlineFallback
+    ? route.params.cachedMeal ?? null
+    : null;
+  const meal = fetchedMeal ?? cachedMeal;
 
   useEffect(() => {
     if (userId !== null && recentlyViewedLoaded && meal) {
@@ -230,7 +241,7 @@ export function RecipeDetailsScreen({ navigation, route }: Props) {
     }
   };
 
-  if (isLoading) {
+  if (isLoading && !cachedMeal) {
     return (
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
         {isOffline ? <OfflineBanner /> : null}
@@ -239,7 +250,7 @@ export function RecipeDetailsScreen({ navigation, route }: Props) {
     );
   }
 
-  if (isError) {
+  if (isError && !cachedMeal) {
     return (
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
         {isOffline ? <OfflineBanner /> : null}
@@ -276,7 +287,9 @@ export function RecipeDetailsScreen({ navigation, route }: Props) {
 
   const ingredients = parseRecipeIngredients(meal);
   const instructions = parseRecipeInstructions(meal.strInstructions);
-  const youtubeUrl = meal.strYoutube?.trim();
+  const youtubeUrl =
+    typeof meal.strYoutube === 'string' ? meal.strYoutube.trim() : '';
+  const mealTags = typeof meal.strTags === 'string' ? meal.strTags : '';
   const horizontalGutter =
     width >= 760 ? theme.spacing.xl : theme.spacing.lg;
   const imageWidth = Math.min(width - horizontalGutter * 2, 720);
@@ -377,11 +390,54 @@ export function RecipeDetailsScreen({ navigation, route }: Props) {
     }
   };
 
+  const discoverAnotherRecipe = async () => {
+    try {
+      const nextMeal = await requestRandomMeal().unwrap();
+      if (!nextMeal) {
+        throw new Error('No recipe was returned.');
+      }
+
+      navigation.replace('RecipeDetails', {
+        recipeId: nextMeal.idMeal,
+        offlineFallback: isOffline,
+        cachedMeal: nextMeal,
+        surpriseMe: true,
+      });
+    } catch {
+      showFeedback(
+        isOffline
+          ? 'No random recipe is available in your offline cache yet.'
+          : 'Unable to find another recipe. Please try again.',
+        'error',
+      );
+    }
+  };
+
   const openCookingMode = () => {
     if (instructions.length === 0) {
       return;
     }
     setCookingMode(true);
+  };
+
+  const askCraveAi = () => {
+    const recipeContext: ChatRecipeContext = {
+      name: meal.strMeal,
+      ...(meal.strCategory ? { category: meal.strCategory } : {}),
+      ingredients: ingredients.map(({ ingredient, measure }) =>
+        measure ? `${measure} ${ingredient}` : ingredient,
+      ),
+      ...(instructions.length > 0
+        ? {
+            instructions: instructions
+              .slice(0, 10)
+              .map(({ number, text }) => `${number}. ${text}`)
+              .join('\n')
+              .slice(0, 1400),
+          }
+        : {}),
+    };
+    navigation.navigate('Chatbot', { recipeContext });
   };
 
   return (
@@ -395,6 +451,12 @@ export function RecipeDetailsScreen({ navigation, route }: Props) {
       >
         <View style={[styles.content, { maxWidth: imageWidth }]}>
           {isOffline ? <OfflineBanner /> : null}
+          {route.params.offlineFallback ? (
+            <Text style={styles.offlineFallbackNotice}>
+              Opened from your cached random recipe. Some details may need an
+              internet connection.
+            </Text>
+          ) : null}
           <View style={styles.actions}>
             <Pressable
               onPress={() => navigation.goBack()}
@@ -525,15 +587,119 @@ export function RecipeDetailsScreen({ navigation, route }: Props) {
             ) : null}
           </View>
 
-          {meal.strTags ? (
+          {mealTags ? (
             <Text style={styles.tags}>
-              {meal.strTags
+              {mealTags
                 .split(',')
                 .map((tag) => tag.trim())
                 .filter(Boolean)
                 .join('  ·  ')}
             </Text>
           ) : null}
+
+          <View style={styles.recipePlanningActions}>
+            <Pressable
+              onPress={askCraveAi}
+              accessibilityRole="button"
+              accessibilityLabel={`Ask Crave AI about ${meal.strMeal}`}
+              style={({ pressed }) => [
+                styles.recipePlanningButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Feather
+                name="message-circle"
+                size={17}
+                color={theme.colors.deepOrange}
+                accessible={false}
+              />
+              <Text style={styles.recipePlanningButtonText}>Ask Crave AI</Text>
+            </Pressable>
+            {route.params.surpriseMe ? (
+              <Pressable
+                onPress={() => {
+                  void discoverAnotherRecipe();
+                }}
+                disabled={randomMealQuery.isFetching}
+                accessibilityRole="button"
+                accessibilityLabel="Surprise me with another recipe"
+                accessibilityState={{
+                  disabled: randomMealQuery.isFetching,
+                  busy: randomMealQuery.isFetching,
+                }}
+                style={({ pressed }) => [
+                  styles.recipePlanningButton,
+                  pressed && styles.pressed,
+                  randomMealQuery.isFetching && styles.disabled,
+                ]}
+              >
+                {randomMealQuery.isFetching ? (
+                  <ActivityIndicator color={theme.colors.deepOrange} />
+                ) : (
+                  <Feather
+                    name="shuffle"
+                    size={17}
+                    color={theme.colors.deepOrange}
+                    accessible={false}
+                  />
+                )}
+                <Text style={styles.recipePlanningButtonText}>
+                  Surprise me again
+                </Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={() =>
+                navigation.navigate('MealPlanner', { meal })
+              }
+              accessibilityRole="button"
+              accessibilityLabel={`Add ${meal.strMeal} to meal plan`}
+              style={({ pressed }) => [
+                styles.recipePlanningButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Feather
+                name="calendar"
+                size={17}
+                color={theme.colors.deepOrange}
+                accessible={false}
+              />
+              <Text style={styles.recipePlanningButtonText}>
+                Add to meal plan
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() =>
+                navigation.navigate('ShoppingList', {
+                  recipe: {
+                    idMeal: meal.idMeal,
+                    strMeal: meal.strMeal,
+                    ingredients,
+                  },
+                })
+              }
+              disabled={ingredients.length === 0}
+              accessibilityRole="button"
+              accessibilityLabel={`Add ingredients for ${meal.strMeal} to shopping list`}
+              accessibilityState={{ disabled: ingredients.length === 0 }}
+              style={({ pressed }) => [
+                styles.recipePlanningButton,
+                pressed && styles.pressed,
+                ingredients.length === 0 && styles.disabled,
+              ]}
+            >
+              <Feather
+                name="shopping-cart"
+                size={17}
+                color={theme.colors.deepOrange}
+                accessible={false}
+              />
+              <Text style={styles.recipePlanningButtonText}>
+                Add ingredients
+              </Text>
+            </Pressable>
+          </View>
 
           <View style={styles.section}>
             <View style={styles.sectionHeading}>
@@ -841,6 +1007,12 @@ function createStyles(theme: import('../../../shared/theme/theme').CraveTheme) {
     flex: 1,
     backgroundColor: theme.colors.background,
   },
+  offlineFallbackNotice: {
+    marginBottom: theme.spacing.sm,
+    color: theme.colors.secondaryText,
+    fontSize: theme.typography.caption,
+    lineHeight: theme.typography.lineHeight.caption,
+  },
   scrollContent: {
     flexGrow: 1,
     alignItems: 'center',
@@ -942,6 +1114,29 @@ function createStyles(theme: import('../../../shared/theme/theme').CraveTheme) {
     marginTop: theme.spacing.sm,
     color: theme.colors.chocolateBrown,
     fontSize: theme.typography.caption,
+  },
+  recipePlanningActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.spacing.sm,
+    marginTop: theme.spacing.md,
+  },
+  recipePlanningButton: {
+    minHeight: 46,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: theme.spacing.xs,
+    paddingHorizontal: theme.spacing.md,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.card,
+  },
+  recipePlanningButtonText: {
+    color: theme.colors.deepOrange,
+    fontSize: theme.typography.caption,
+    fontWeight: theme.typography.weight.semibold,
   },
   section: {
     marginTop: theme.spacing.xl,
