@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { z } from 'zod';
 
 import type { Meal } from './mealApi';
+import { getLegacyUserStorageId } from '../../../shared/utils/userStorage';
 
 const FAVOURITES_KEY_PREFIX = 'craveapp.favourites.v1.';
 
@@ -54,37 +55,22 @@ export async function readUserFavouriteEntries(
   userId: string,
 ): Promise<StoredFavourite[]> {
   const key = getStorageKey(userId);
-  const storedFavourites = await AsyncStorage.getItem(key);
-
+  let storedFavourites = await AsyncStorage.getItem(key);
   if (storedFavourites === null) {
-    return [];
+    const legacyUserId = getLegacyUserStorageId(userId);
+    if (legacyUserId !== null) {
+      storedFavourites = await AsyncStorage.getItem(
+        getStorageKey(legacyUserId),
+      );
+      if (storedFavourites !== null) {
+        await AsyncStorage.setItem(key, storedFavourites);
+      }
+    }
   }
 
-  let parsedFavourites: unknown;
-
-  try {
-    parsedFavourites = JSON.parse(storedFavourites);
-  } catch {
-    throw new Error('Saved favourites could not be read.');
-  }
-
-  const versionedResult = versionedFavouritesSchema.safeParse(parsedFavourites);
-  if (versionedResult.success) {
-    return uniqueEntries(versionedResult.data.entries);
-  }
-
-  const legacyResult = favouritesSchema.safeParse(parsedFavourites);
-  if (legacyResult.success) {
-    const now = Date.now();
-    return uniqueEntries(
-      legacyResult.data.map((meal, index) => ({
-        meal,
-        addedAt: now - (legacyResult.data.length - index) * 1000,
-      })),
-    );
-  }
-
-  throw new Error('Saved favourites have invalid data and were not changed.');
+  const localEntries =
+    storedFavourites === null ? [] : parseStoredFavourites(storedFavourites);
+  return localEntries;
 }
 
 export async function saveUserFavourites(
@@ -111,6 +97,33 @@ export async function saveUserFavouriteEntries(
     getStorageKey(userId),
     JSON.stringify({ version: 2, entries: unique }),
   );
+}
+
+function parseStoredFavourites(storedFavourites: string): StoredFavourite[] {
+  let parsedFavourites: unknown;
+  try {
+    parsedFavourites = JSON.parse(storedFavourites);
+  } catch {
+    throw new Error('Saved favourites could not be read.');
+  }
+
+  const versionedResult = versionedFavouritesSchema.safeParse(parsedFavourites);
+  if (versionedResult.success) {
+    return uniqueEntries(versionedResult.data.entries);
+  }
+
+  const legacyResult = favouritesSchema.safeParse(parsedFavourites);
+  if (legacyResult.success) {
+    const now = Date.now();
+    return uniqueEntries(
+      legacyResult.data.map((meal, index) => ({
+        meal,
+        addedAt: now - (legacyResult.data.length - index) * 1000,
+      })),
+    );
+  }
+
+  throw new Error('Saved favourites have invalid data and were not changed.');
 }
 
 function uniqueEntries(entries: StoredFavourite[]): StoredFavourite[] {

@@ -22,6 +22,7 @@ import { SearchField } from '../../../shared/components/SearchField';
 import { ToastMessage } from '../../../shared/components/ToastMessage';
 import { useAppDispatch, useAppSelector } from '../../../store/hooks';
 import { useCraveThemeStyles } from '../../../shared/theme/useCraveTheme';
+import { getAuthStorageId } from '../../auth/types/authTypes';
 import { userMessages } from '../../../shared/constants/userMessages';
 import type { Meal } from '../services/mealApi';
 import {
@@ -51,7 +52,7 @@ export function FavouritesScreen({ navigation }: Props) {
   const user = useAppSelector((state) => state.auth.user);
   const isOffline = useAppSelector((state) => state.network.isOffline);
   const favouritesState = useAppSelector((state) => state.favourites);
-  const userId = user ? String(user.id) : null;
+  const userId = user ? getAuthStorageId(user) : null;
   const favourites = useMemo(
     () =>
       userId
