@@ -27,25 +27,38 @@
 - [x] Offline cache, network monitoring and reconnection handling are
   implemented.
 - [x] Persistent Light/Dark Mode is implemented.
+- [x] Crave AI uses shared Light/Dark theme tokens and user-scoped local chat
+  history.
+- [x] Local registration/login and DummyJSON assignment login remain
+  available; Firebase Email/Password is retained for existing accounts.
+- [x] Firestore is limited to basic metadata for Firebase-authenticated
+  accounts; local and DummyJSON identities remain local.
 - [ ] Complete a physical Android or emulator manual verification.
-- [ ] Confirm browser and native authentication behaviour separately.
+- [ ] Confirm Web and Android Expo Go authentication behaviour separately.
 
 ## Automated validation
 
-- [x] `npx tsc --noEmit` passed.
-- [x] `npx expo lint` passed.
-- [x] `npx jest --runInBand` passed: 25 suites, 134 tests.
-- [ ] Resolve or explicitly handle `npx expo install --check` mismatches:
-  - `@expo/metro-runtime`: expected `~58.0.18`, found `58.0.17`.
-  - `expo`: expected `~58.1.1`, found `58.1.0`.
-- [ ] Resolve or document the matching Expo Doctor package mismatch.
+- [x] `npx tsc --noEmit`
+- [x] `npx expo lint`
+- [x] `npx jest --runInBand` — 39 suites, 229 tests.
+- [x] `npx expo install --check`
+- [x] `npx expo-doctor` — 20/20 checks.
+- [x] `npx expo export --platform android`.
+- [x] `npx expo export --platform web`.
+- [x] `npx expo start --go --lan -c` — Metro `/status` returned HTTP 200.
+- [x] Local Crave AI backend health and LAN reachability verified.
+- [x] Live Groq cooking response verified for `openai/gpt-oss-20b`.
+- [x] Android and Web bundle secret scans passed.
+- [x] `git diff --check`.
 
 ## Manual Android verification
 
 - [ ] Complete the checklist on an Android emulator or physical device.
 - [ ] Sign in with `emilys` / `emilyspass`.
-- [ ] Register a local account and confirm duplicate/invalid data handling.
-- [ ] Force-close and reopen the app to confirm session restoration.
+- [ ] Register a local username/password account and verify it can sign in.
+- [ ] Sign in with an existing Firebase email/password account, if available.
+- [ ] Confirm Firebase session behavior after force-close/reopen.
+- [ ] Confirm the `emilys` / `emilyspass` DummyJSON login still works.
 - [ ] Save/remove a favourite and confirm persistence after restart.
 - [ ] Open a recipe, check ingredients and confirm checklist persistence.
 - [ ] Test step navigation, timer controls and Cooking Mode exit.
