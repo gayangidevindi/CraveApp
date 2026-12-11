@@ -47,4 +47,19 @@ describe('ingredient checklist storage', () => {
       readIngredientChecklist('user', 'recipe'),
     ).resolves.toEqual([]);
   });
+
+  it('copies a legacy checklist to the provider key without deleting it', async () => {
+    const legacyKey = 'craveapp.recipes.checklist.v1.42.recipe%2F1';
+    const migratedKey =
+      'craveapp.recipes.checklist.v1.dummyjson%3A42.recipe%2F1';
+    const savedValue = JSON.stringify(['salt']);
+    await AsyncStorage.setItem(legacyKey, savedValue);
+
+    await expect(
+      readIngredientChecklist('dummyjson:42', 'recipe/1'),
+    ).resolves.toEqual(['salt']);
+
+    await expect(AsyncStorage.getItem(migratedKey)).resolves.toBe(savedValue);
+    await expect(AsyncStorage.getItem(legacyKey)).resolves.toBe(savedValue);
+  });
 });

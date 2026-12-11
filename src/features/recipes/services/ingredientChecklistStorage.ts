@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { z } from 'zod';
+import { getLegacyUserStorageId } from '../../../shared/utils/userStorage';
 
 const CHECKLIST_PREFIX = 'craveapp.recipes.checklist.v1.';
 const checkedItemsSchema = z.array(z.string());
@@ -12,9 +13,21 @@ export async function readIngredientChecklist(
   userId: string,
   recipeId: string,
 ): Promise<string[]> {
-  const storedValue = await AsyncStorage.getItem(
-    getStorageKey(userId, recipeId),
-  );
+  let storedValue = await AsyncStorage.getItem(getStorageKey(userId, recipeId));
+  if (storedValue === null) {
+    const legacyUserId = getLegacyUserStorageId(userId);
+    if (legacyUserId !== null) {
+      storedValue = await AsyncStorage.getItem(
+        getStorageKey(legacyUserId, recipeId),
+      );
+      if (storedValue !== null) {
+        await AsyncStorage.setItem(
+          getStorageKey(userId, recipeId),
+          storedValue,
+        );
+      }
+    }
+  }
   if (storedValue === null) {
     return [];
   }
