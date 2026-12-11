@@ -4,11 +4,15 @@ export const loginSchema = z.object({
   username: z
     .string()
     .trim()
-    .min(1, 'Please enter your username.')
-    .max(30, 'Use a username with 30 characters or fewer.')
-    .regex(
-      /^(?:[A-Za-z0-9_.-]+)?$/,
-      'Use only letters, numbers, dots, underscores or hyphens in your username.',
+    .min(1, 'Please enter your email address or demo username.')
+    .max(254, 'Use an email address or username with 254 characters or fewer.')
+    .refine(
+      (value) =>
+        value.length === 0 ||
+        (value.includes('@')
+          ? z.email().safeParse(value).success
+          : value.length <= 30 && /^[A-Za-z0-9_.-]+$/.test(value)),
+      'Enter a valid email address or demo username.',
     ),
   password: z
     .string()
@@ -53,8 +57,8 @@ export const registrationSchema = z
       values.confirmPassword.length === 0 ||
       values.password === values.confirmPassword,
     {
-    path: ['confirmPassword'],
-    message: 'Passwords do not match.',
+      path: ['confirmPassword'],
+      message: 'Passwords do not match.',
     },
   );
 

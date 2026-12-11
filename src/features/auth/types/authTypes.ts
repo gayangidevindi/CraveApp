@@ -1,5 +1,8 @@
+export type AuthProvider = 'firebase' | 'dummyjson' | 'local';
+
 export interface AuthUser {
-  id: number;
+  id: number | string;
+  provider: AuthProvider;
   username: string;
   email: string;
   firstName: string;
@@ -23,4 +26,10 @@ export interface RegistrationRequest {
   username: string;
   email: string;
   password: string;
+}
+
+export function getAuthStorageId(user: AuthUser): string {
+  return user.provider === 'firebase'
+    ? `firebase:${user.id}`
+    : String(user.id);
 }
