@@ -161,6 +161,39 @@ describe('mealApi', () => {
     }
   });
 
+  it('filters meals by one ingredient using the supported free endpoint', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ meals: [meal] }));
+    const store = createTestStore();
+    const query = store.dispatch(
+      mealApi.endpoints.filterMealsByIngredient.initiate('Chicken Breast'),
+    );
+
+    try {
+      await expect(query.unwrap()).resolves.toEqual([meal]);
+      expect(fetchMock.mock.calls[0]?.[0]).toMatchObject({
+        url: 'https://www.themealdb.com/api/json/v1/1/filter.php?i=chicken_breast',
+      });
+    } finally {
+      query.unsubscribe();
+      store.dispatch(mealApi.util.resetApiState());
+    }
+  });
+
+  it('returns an empty result for a cuisine without meals', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ meals: null }));
+    const store = createTestStore();
+    const query = store.dispatch(
+      mealApi.endpoints.filterMealsByArea.initiate('Unsupported area'),
+    );
+
+    try {
+      await expect(query.unwrap()).resolves.toEqual([]);
+    } finally {
+      query.unsubscribe();
+      store.dispatch(mealApi.util.resetApiState());
+    }
+  });
+
   it('loads cuisine names from TheMealDB', async () => {
     fetchMock.mockResolvedValue(
       jsonResponse({ meals: [{ strArea: 'Japanese' }, { strArea: 'Indian' }] }),
@@ -169,9 +202,58 @@ describe('mealApi', () => {
     const query = store.dispatch(mealApi.endpoints.getMealAreas.initiate());
 
     try {
-      await expect(query.unwrap()).resolves.toEqual(['Japanese', 'Indian']);
+      await expect(query.unwrap()).resolves.toEqual([
+        { strArea: 'Japanese' },
+        { strArea: 'Indian' },
+      ]);
       expect(fetchMock.mock.calls[0]?.[0]).toMatchObject({
         url: 'https://www.themealdb.com/api/json/v1/1/list.php?a=list',
+      });
+    } finally {
+      query.unsubscribe();
+      store.dispatch(mealApi.util.resetApiState());
+    }
+  });
+
+  it('loads a normalized local ingredient picker list', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        meals: [
+          {
+            idIngredient: '1',
+            strIngredient: ' Chicken ',
+            strThumb: null,
+            strDescription: 'Not needed by the picker',
+          },
+          {
+            idIngredient: '2',
+            strIngredient: 'chicken',
+            strThumb: null,
+          },
+          {
+            idIngredient: '3',
+            strIngredient: 'Salmon',
+            strThumb: 'https://www.themealdb.com/images/ingredients/salmon.png',
+          },
+        ],
+      }),
+    );
+    const store = createTestStore();
+    const query = store.dispatch(
+      mealApi.endpoints.getMealIngredients.initiate(),
+    );
+
+    try {
+      await expect(query.unwrap()).resolves.toEqual([
+        { idIngredient: '1', strIngredient: 'Chicken', strThumb: null },
+        {
+          idIngredient: '3',
+          strIngredient: 'Salmon',
+          strThumb: 'https://www.themealdb.com/images/ingredients/salmon.png',
+        },
+      ]);
+      expect(fetchMock.mock.calls[0]?.[0]).toMatchObject({
+        url: 'https://www.themealdb.com/api/json/v1/1/list.php?i=list',
       });
     } finally {
       query.unsubscribe();
@@ -195,7 +277,10 @@ describe('mealApi', () => {
     const query = store.dispatch(mealApi.endpoints.getMealAreas.initiate());
 
     try {
-      await expect(query.unwrap()).resolves.toEqual(['Dominican', 'japanese']);
+      await expect(query.unwrap()).resolves.toEqual([
+        { strArea: 'Dominican', strCountry: 'Dominica' },
+        { strArea: 'japanese' },
+      ]);
     } finally {
       query.unsubscribe();
       store.dispatch(mealApi.util.resetApiState());
@@ -274,7 +359,9 @@ describe('mealApi', () => {
     const query = store.dispatch(mealApi.endpoints.getMealAreas.initiate());
 
     try {
-      await expect(query.unwrap()).resolves.toEqual(['Dominican']);
+      await expect(query.unwrap()).resolves.toEqual([
+        { strArea: 'Dominican', strCountry: 'Dominica' },
+      ]);
       expect(fetchMock).not.toHaveBeenCalled();
     } finally {
       query.unsubscribe();
@@ -387,6 +474,56 @@ describe('mealApi', () => {
 
     const offlineQuery = store.dispatch(
       mealApi.endpoints.searchMeals.initiate('Teriyaki'),
+    );
+
+    try {
+      await expect(offlineQuery.unwrap()).resolves.toEqual([meal]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      offlineQuery.unsubscribe();
+      store.dispatch(mealApi.util.resetApiState());
+    }
+  });
+
+  it('serves previously fetched cuisine results when the device is offline', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ meals: [meal] }));
+    const store = createTestStore();
+    const onlineQuery = store.dispatch(
+      mealApi.endpoints.filterMealsByArea.initiate('Japanese'),
+    );
+
+    await expect(onlineQuery.unwrap()).resolves.toEqual([meal]);
+    onlineQuery.unsubscribe();
+    store.dispatch(mealApi.util.resetApiState());
+    store.dispatch(networkStatusChanged(true));
+
+    const offlineQuery = store.dispatch(
+      mealApi.endpoints.filterMealsByArea.initiate('Japanese'),
+    );
+
+    try {
+      await expect(offlineQuery.unwrap()).resolves.toEqual([meal]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      offlineQuery.unsubscribe();
+      store.dispatch(mealApi.util.resetApiState());
+    }
+  });
+
+  it('serves previously fetched ingredient results when the device is offline', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ meals: [meal] }));
+    const store = createTestStore();
+    const onlineQuery = store.dispatch(
+      mealApi.endpoints.filterMealsByIngredient.initiate('Chicken'),
+    );
+
+    await expect(onlineQuery.unwrap()).resolves.toEqual([meal]);
+    onlineQuery.unsubscribe();
+    store.dispatch(mealApi.util.resetApiState());
+    store.dispatch(networkStatusChanged(true));
+
+    const offlineQuery = store.dispatch(
+      mealApi.endpoints.filterMealsByIngredient.initiate('Chicken'),
     );
 
     try {

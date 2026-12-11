@@ -54,7 +54,23 @@ const categoriesResponseSchema = z.object({
   categories: z.array(categorySchema).nullable().optional(),
 });
 
-const areaSchema = z.object({ strArea: z.string() }).passthrough();
+const ingredientSchema = z
+  .object({
+    idIngredient: z.string(),
+    strIngredient: z.string(),
+    strThumb: z.string().nullish(),
+  })
+  .passthrough();
+const ingredientsResponseSchema = z.object({
+  meals: z.array(ingredientSchema).nullable().optional(),
+});
+
+const areaSchema = z
+  .object({
+    strArea: z.string(),
+    strCountry: z.string().nullish(),
+  })
+  .passthrough();
 const areasResponseSchema = z.object({
   meals: z.array(areaSchema).nullable().optional(),
 });
@@ -106,6 +122,8 @@ function getCacheKey(endpoint: string, args: unknown): string | null {
       return 'random';
     case 'getMealAreas':
       return 'areas';
+    case 'getMealIngredients':
+      return 'ingredients';
     case 'searchMeals': {
       const searchTerm = getUrlParameter(args, 's');
       return searchTerm === null
@@ -117,6 +135,18 @@ function getCacheKey(endpoint: string, args: unknown): string | null {
       return category === null
         ? null
         : `category.${encodeURIComponent(category.trim().toLowerCase())}`;
+    }
+    case 'filterMealsByArea': {
+      const area = getUrlParameter(args, 'a');
+      return area === null
+        ? null
+        : `area.${encodeURIComponent(area.trim().toLowerCase())}`;
+    }
+    case 'filterMealsByIngredient': {
+      const ingredient = getUrlParameter(args, 'i');
+      return ingredient === null
+        ? null
+        : `ingredient.${encodeURIComponent(ingredient.trim().toLowerCase())}`;
     }
     case 'getRecipeDetails': {
       const recipeId = getUrlParameter(args, 'i');
@@ -135,12 +165,16 @@ function getCacheSchema(endpoint: string): z.ZodType<unknown> | null {
       return categoriesResponseSchema;
     case 'getMealAreas':
       return areasResponseSchema;
+    case 'getMealIngredients':
+      return ingredientsResponseSchema;
     case 'getRandomMeal':
       return mealListResponseSchema;
     case 'getRecipeDetails':
       return mealDetailsResponseSchema;
     case 'searchMeals':
     case 'filterMealsByCategory':
+    case 'filterMealsByArea':
+    case 'filterMealsByIngredient':
     case 'getFeaturedMeal':
       return mealListResponseSchema;
     default:
@@ -169,6 +203,17 @@ function normalizeCachedResponse(endpoint: string, response: unknown): unknown {
     };
   }
 
+  if (endpoint === 'getMealIngredients') {
+    const parsed = ingredientsResponseSchema.parse(response);
+    return {
+      ...parsed,
+      meals:
+        parsed.meals === null || parsed.meals === undefined
+          ? parsed.meals
+          : normalizeMealIngredients(parsed.meals),
+    };
+  }
+
   const parsed =
     endpoint === 'getRecipeDetails'
       ? mealDetailsResponseSchema.parse(response)
@@ -183,6 +228,29 @@ function normalizeCachedResponse(endpoint: string, response: unknown): unknown {
 
 function hasNonEmptyArray(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0;
+}
+
+function normalizeMealIngredients(
+  ingredients: readonly MealIngredient[],
+): MealIngredient[] {
+  const seen = new Set<string>();
+
+  return ingredients.flatMap((ingredient) => {
+    const strIngredient = ingredient.strIngredient.trim();
+    const key = strIngredient.toLocaleLowerCase();
+    if (!strIngredient || seen.has(key)) {
+      return [];
+    }
+
+    seen.add(key);
+    return [
+      {
+        idIngredient: ingredient.idIngredient,
+        strIngredient,
+        strThumb: ingredient.strThumb,
+      },
+    ];
+  });
 }
 
 function hasCacheableData(endpoint: string, response: unknown): boolean {
@@ -360,6 +428,12 @@ const baseQueryWithOfflineCache: typeof networkBaseQuery = async (
 export type Meal = z.infer<typeof mealSchema>;
 export type MealDetails = z.infer<typeof mealDetailsSchema>;
 export type MealCategory = z.infer<typeof categorySchema>;
+export type MealArea = z.infer<typeof areaSchema>;
+export type MealIngredient = z.infer<typeof ingredientSchema>;
+
+function toIngredientParameter(ingredient: string): string {
+  return ingredient.trim().toLocaleLowerCase().replace(/\s+/g, '_');
+}
 
 export const mealApi = createApi({
   reducerPath: 'mealApi',
@@ -374,13 +448,18 @@ export const mealApi = createApi({
         ),
       providesTags: ['Category'],
     }),
-    getMealAreas: builder.query<string[], void>({
+    getMealAreas: builder.query<MealArea[], void>({
       query: () => 'list.php?a=list',
       transformResponse: (response: unknown) =>
-        normalizeUniqueAreas(
-          areasResponseSchema.parse(response).meals ?? [],
-        ).map(({ strArea }) => strArea),
+        normalizeUniqueAreas(areasResponseSchema.parse(response).meals ?? []),
       providesTags: ['Category'],
+    }),
+    getMealIngredients: builder.query<MealIngredient[], void>({
+      query: () => 'list.php?i=list',
+      transformResponse: (response: unknown) =>
+        normalizeMealIngredients(
+          ingredientsResponseSchema.parse(response).meals ?? [],
+        ),
     }),
     searchMeals: builder.query<Meal[], string>({
       query: (searchTerm) =>
@@ -398,6 +477,13 @@ export const mealApi = createApi({
     }),
     filterMealsByArea: builder.query<Meal[], string>({
       query: (area) => `filter.php?a=${encodeURIComponent(area)}`,
+      transformResponse: (response: unknown) =>
+        uniqueRecipesById(mealListResponseSchema.parse(response).meals ?? []),
+      providesTags: ['Meal'],
+    }),
+    filterMealsByIngredient: builder.query<Meal[], string>({
+      query: (ingredient) =>
+        `filter.php?i=${encodeURIComponent(toIngredientParameter(ingredient))}`,
       transformResponse: (response: unknown) =>
         uniqueRecipesById(mealListResponseSchema.parse(response).meals ?? []),
       providesTags: ['Meal'],
@@ -435,10 +521,13 @@ export const mealApi = createApi({
 export const {
   useGetMealCategoriesQuery,
   useGetMealAreasQuery,
+  useGetMealIngredientsQuery,
   useSearchMealsQuery,
   useFilterMealsByCategoryQuery,
   useFilterMealsByAreaQuery,
+  useLazyFilterMealsByIngredientQuery,
   useGetFeaturedMealQuery,
+  useLazyGetFeaturedMealQuery,
   useLazyGetRandomMealQuery,
   useGetRecipeDetailsQuery,
 } = mealApi;

@@ -114,3 +114,16 @@ export function uniqueRecipesById<T extends RecipeIdValue>(
 
   return uniqueRecipes;
 }
+
+export function intersectRecipesById<T extends RecipeIdValue>(
+  recipes: readonly T[],
+  matchingRecipes: readonly RecipeIdValue[],
+): T[] {
+  const matchingIds = new Set(
+    uniqueRecipesById(matchingRecipes).map(({ idMeal }) => idMeal),
+  );
+
+  return uniqueRecipesById(recipes).filter(({ idMeal }) =>
+    matchingIds.has(idMeal),
+  );
+}
