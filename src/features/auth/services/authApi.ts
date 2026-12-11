@@ -143,6 +143,7 @@ function getUser(
 ): AuthUser {
   return {
     id: user.id,
+    provider: 'dummyjson',
     username: user.username,
     email: user.email,
     firstName: user.firstName,
@@ -176,7 +177,12 @@ export async function registerWithDummyJson(
 ): Promise<void> {
   await requestJson('/users/add', registrationResponseSchema, {
     method: 'POST',
-    body: registration,
+    body: {
+      firstName: registration.firstName,
+      lastName: registration.lastName,
+      username: registration.username,
+      email: registration.email,
+    },
     timeoutMs: REGISTRATION_REQUEST_TIMEOUT_MS,
   });
 }

@@ -15,6 +15,7 @@ const PASSWORD_SALT_BYTES = 16;
 
 const localUserSchema = z.object({
   id: z.number().int().negative(),
+  provider: z.literal('local').default('local'),
   username: z.string().min(3),
   email: z.string().email(),
   firstName: z.string(),
@@ -202,8 +203,9 @@ export async function registerLocalUser(
     },
   );
 
-  const user: AuthUser = {
+  const user: z.infer<typeof localUserSchema> = {
     id: createLocalUserId(accounts),
+    provider: 'local',
     username: normalizedRegistration.username,
     email: normalizedRegistration.email.toLowerCase(),
     firstName: normalizedRegistration.firstName,
@@ -248,9 +250,11 @@ export async function loginWithLocalCredentials(
   credentials: { username: string; password: string },
 ): Promise<AuthUser | null> {
   const accounts = await readLocalAccounts();
-  const usernameKey = credentials.username.trim().toLowerCase();
+  const identifierKey = credentials.username.trim().toLowerCase();
   const account = accounts.find(
-    ({ user }) => user.username.toLowerCase() === usernameKey,
+    ({ user }) =>
+      user.username.toLowerCase() === identifierKey ||
+      user.email.toLowerCase() === identifierKey,
   );
 
   if (!account) {
@@ -264,12 +268,16 @@ export async function loginWithLocalCredentials(
   );
   const expectedHash = hexToBytes(account.password.hash);
 
-  return bytesMatchConstantTime(
+  if (
+    !bytesMatchConstantTime(
     hexToBytes(actualHash),
     expectedHash,
-  )
-    ? account.user
-    : null;
+    )
+  ) {
+    throw new LocalAuthError('Incorrect username or password.');
+  }
+
+  return account.user;
 }
 
 export async function restoreLocalUser(

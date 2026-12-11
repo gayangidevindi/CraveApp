@@ -49,7 +49,7 @@ describe('authApi', () => {
         password: 'emilyspass',
       }),
     ).resolves.toEqual({
-      user: userResponse,
+      user: { ...userResponse, provider: 'dummyjson' },
       tokens: {
         accessToken: 'access-token',
         refreshToken: 'refresh-token',
@@ -103,7 +103,7 @@ describe('authApi', () => {
     ).toBe('Something went wrong. Please try again.');
   });
 
-  it('posts registration to the simulated users endpoint', async () => {
+  it('simulates registration without sending the local password to DummyJSON', async () => {
     fetchMock.mockResolvedValue(
       jsonResponse({ id: 209, username: 'taylorc' }, 201),
     );
@@ -121,10 +121,16 @@ describe('authApi', () => {
       'https://dummyjson.com/users/add',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify(registration),
+        body: JSON.stringify({
+          firstName: 'Taylor',
+          lastName: 'Crave',
+          username: 'taylorc',
+          email: 'taylor@example.com',
+        }),
         signal: expect.any(AbortSignal),
       }),
     );
+    expect(fetchMock.mock.calls[0]?.[1]?.body).not.toContain('securepass123');
   });
 
   it('reports registration network failures', async () => {
@@ -216,7 +222,7 @@ describe('authApi', () => {
         refreshToken: 'saved-refresh-token',
       }),
     ).resolves.toEqual({
-      user: userResponse,
+      user: { ...userResponse, provider: 'dummyjson' },
       tokens: {
         accessToken: 'new-access-token',
         refreshToken: 'new-refresh-token',

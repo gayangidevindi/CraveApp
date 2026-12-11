@@ -89,9 +89,23 @@ describe('localAuth', () => {
     ).resolves.toEqual(user);
   });
 
+  it('logs in with the registered email as a local account identifier', async () => {
+    const user = await registerLocalUser(registration());
+
+    await expect(
+      loginWithLocalCredentials({
+        username: ' ALEX@EXAMPLE.COM ',
+        password: 'secure-password-1',
+      }),
+    ).resolves.toEqual(user);
+  });
+
   it('restores a locally registered profile by its stable ID', async () => {
     const user = await registerLocalUser(registration());
 
+    if (typeof user.id !== 'number') {
+      throw new Error('Expected the local account to use a numeric ID.');
+    }
     await expect(restoreLocalUser(user.id)).resolves.toEqual(user);
   });
 
@@ -110,7 +124,7 @@ describe('localAuth', () => {
     ).rejects.toThrow('already in use');
   });
 
-  it('rejects invalid credentials for a registered and an unknown username', async () => {
+  it('distinguishes an incorrect local password from an unknown identity', async () => {
     await registerLocalUser(registration());
 
     await expect(
@@ -118,7 +132,7 @@ describe('localAuth', () => {
         username: 'alexcrave',
         password: 'incorrect-password',
       }),
-    ).resolves.toBeNull();
+    ).rejects.toThrow('Incorrect username or password.');
     await expect(
       loginWithLocalCredentials({
         username: 'missing-user',
