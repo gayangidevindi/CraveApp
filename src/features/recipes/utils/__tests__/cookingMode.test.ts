@@ -1,20 +1,156 @@
 import {
   advanceCookingProgress,
+  classifyCookingAction,
   createCookingProgress,
+  createCookingTimelineState,
   createCookingTimer,
   extractCookingDuration,
+  getCookingProgressPercentage,
   formatTimerCountdown,
   getVisibleStepIndices,
   pauseCookingTimer,
   prepareCookingTimerForStep,
   previousCookingProgress,
+  resetCookingTimelineState,
   resetCookingTimer,
   restartCookingProgress,
   resumeCookingTimer,
+  selectCookingStep,
   startCookingTimer,
   subscribeToTimerTicks,
+  toggleCookingStepCompletion,
   updateCookingTimer,
 } from '../cookingMode';
+
+describe('Cooking action classification', () => {
+  it.each([
+    ['Rinse and wash the vegetables.', 'prepare', 'Wash and prepare'],
+    ['Finely chop the onions.', 'cut', 'Cut and chop'],
+    ['Mix the sauce until smooth.', 'mix', 'Mix together'],
+    ['Season with salt and pepper.', 'season', 'Season'],
+    ['Marinate the chicken overnight.', 'marinate', 'Marinate'],
+    ['Heat a pan over medium heat.', 'heat', 'Heat the pan'],
+    ['Fry until golden brown.', 'fry', 'Fry'],
+    ['Simmer gently for 10 minutes.', 'boil', 'Boil or simmer'],
+    ['Bake in the oven until cooked.', 'bake', 'Bake or roast'],
+    ['Grill on both sides.', 'grill', 'Grill'],
+    ['Let the mixture rest.', 'wait', 'Let it rest'],
+    ['Garnish and serve immediately.', 'serve', 'Plate and serve'],
+  ] as const)(
+    'classifies "%s"',
+    (instruction, action, heading) => {
+      expect(classifyCookingAction(instruction)).toMatchObject({
+        action,
+        heading,
+      });
+    },
+  );
+
+  it.each(['', '  ', 'Cook until it looks right.', null, undefined])(
+    'uses a generic heading for uncertain instruction "%s"',
+    (instruction) => {
+      expect(classifyCookingAction(instruction)).toMatchObject({
+        action: 'generic',
+        heading: 'Step',
+        icon: 'circle',
+      });
+    },
+  );
+});
+
+describe('Cooking timeline', () => {
+  it('starts with the first step expanded and no completed work', () => {
+    expect(createCookingTimelineState(3)).toEqual({
+      completedSteps: [false, false, false],
+      expandedStepIndex: 0,
+    });
+    expect(getCookingProgressPercentage([false, false, false])).toBe(0);
+  });
+
+  it('lets users expand and revisit any step', () => {
+    const state = createCookingTimelineState(4);
+    const laterStep = selectCookingStep(state, 2);
+    expect(laterStep.expandedStepIndex).toBe(2);
+    expect(selectCookingStep(laterStep, 0).expandedStepIndex).toBe(0);
+    expect(selectCookingStep(laterStep, 4)).toBe(laterStep);
+  });
+
+  it('marks a step complete, expands the next incomplete step and updates progress', () => {
+    const firstCompleted = toggleCookingStepCompletion(
+      createCookingTimelineState(3),
+      0,
+    );
+    expect(firstCompleted).toEqual({
+      completedSteps: [true, false, false],
+      expandedStepIndex: 1,
+    });
+    expect(getCookingProgressPercentage(firstCompleted.completedSteps)).toBe(
+      33,
+    );
+
+    const secondCompleted = toggleCookingStepCompletion(
+      firstCompleted,
+      1,
+    );
+    expect(secondCompleted.expandedStepIndex).toBe(2);
+    expect(getCookingProgressPercentage(secondCompleted.completedSteps)).toBe(
+      67,
+    );
+  });
+
+  it('allows a completed step to be marked incomplete and revisited', () => {
+    const completed = toggleCookingStepCompletion(
+      createCookingTimelineState(2),
+      0,
+    );
+    const reopened = toggleCookingStepCompletion(completed, 0);
+
+    expect(reopened).toEqual({
+      completedSteps: [false, false],
+      expandedStepIndex: 0,
+    });
+    expect(getCookingProgressPercentage(reopened.completedSteps)).toBe(0);
+  });
+
+  it('completes only after each recipe step and resets after confirmation', () => {
+    let state = createCookingTimelineState(1);
+    expect(state.completedSteps.every(Boolean)).toBe(false);
+
+    state = toggleCookingStepCompletion(state, 0);
+    expect(state.completedSteps.every(Boolean)).toBe(true);
+    expect(getCookingProgressPercentage(state.completedSteps)).toBe(100);
+    expect(resetCookingTimelineState(1)).toEqual({
+      completedSteps: [false],
+      expandedStepIndex: 0,
+    });
+  });
+
+  it('handles empty recipes and malformed step indexes', () => {
+    const empty = createCookingTimelineState(0);
+    expect(empty).toEqual({ completedSteps: [], expandedStepIndex: 0 });
+    expect(getCookingProgressPercentage([])).toBe(0);
+    expect(toggleCookingStepCompletion(empty, 0)).toBe(empty);
+    expect(resetCookingTimelineState(-2)).toEqual({
+      completedSteps: [],
+      expandedStepIndex: 0,
+    });
+  });
+
+  it('does not complete a long recipe until each individual step is marked', () => {
+    let state = createCookingTimelineState(20);
+    for (let index = 0; index < 19; index += 1) {
+      state = toggleCookingStepCompletion(state, index);
+    }
+
+    expect(state.completedSteps.filter(Boolean)).toHaveLength(19);
+    expect(getCookingProgressPercentage(state.completedSteps)).toBe(95);
+    expect(state.completedSteps.every(Boolean)).toBe(false);
+
+    state = toggleCookingStepCompletion(state, 19);
+    expect(state.completedSteps.every(Boolean)).toBe(true);
+    expect(getCookingProgressPercentage(state.completedSteps)).toBe(100);
+  });
+});
 
 describe('Cooking Mode progress', () => {
   it('disables previous on the first step and completes on the last', () => {

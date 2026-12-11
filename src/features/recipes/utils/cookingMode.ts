@@ -8,6 +8,41 @@ export interface CookingProgress {
   completed: boolean;
 }
 
+export interface CookingTimelineState {
+  completedSteps: boolean[];
+  expandedStepIndex: number;
+}
+
+export type CookingAction =
+  | 'prepare'
+  | 'cut'
+  | 'mix'
+  | 'season'
+  | 'marinate'
+  | 'heat'
+  | 'fry'
+  | 'boil'
+  | 'bake'
+  | 'grill'
+  | 'wait'
+  | 'serve'
+  | 'generic';
+
+export interface CookingActionPresentation {
+  action: CookingAction;
+  heading: string;
+  icon:
+    | 'droplet'
+    | 'scissors'
+    | 'shuffle'
+    | 'sliders'
+    | 'clock'
+    | 'tool'
+    | 'sun'
+    | 'send'
+    | 'circle';
+}
+
 export type CookingTimerPhase = 'idle' | 'running' | 'paused' | 'complete';
 
 export interface CookingTimerState {
@@ -28,6 +63,186 @@ interface DurationMatch {
 
 const durationPattern =
   /(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b/gi;
+
+const cookingActions: {
+  action: Exclude<CookingAction, 'generic'>;
+  heading: string;
+  icon: CookingActionPresentation['icon'];
+  pattern: RegExp;
+}[] = [
+  {
+    action: 'serve',
+    heading: 'Plate and serve',
+    icon: 'send',
+    pattern: /\b(?:serve|plate|garnish|dish up|arrange on (?:a )?plate)\b/i,
+  },
+  {
+    action: 'marinate',
+    heading: 'Marinate',
+    icon: 'clock',
+    pattern: /\b(?:marinat\w*|let .* absorb|leave .* to soak)\b/i,
+  },
+  {
+    action: 'wait',
+    heading: 'Let it rest',
+    icon: 'clock',
+    pattern: /\b(?:rest|wait|stand|set aside|leave to cool|cool completely)\b/i,
+  },
+  {
+    action: 'prepare',
+    heading: 'Wash and prepare',
+    icon: 'droplet',
+    pattern: /\b(?:wash|rinse|clean|drain|peel|trim|pat dry|prepare)\b/i,
+  },
+  {
+    action: 'cut',
+    heading: 'Cut and chop',
+    icon: 'scissors',
+    pattern: /\b(?:chop|dice|mince|slice|cut|grate|shred|halve|quarter)\b/i,
+  },
+  {
+    action: 'mix',
+    heading: 'Mix together',
+    icon: 'shuffle',
+    pattern: /\b(?:mix|stir|whisk|combine|fold|beat|blend|toss)\b/i,
+  },
+  {
+    action: 'season',
+    heading: 'Season',
+    icon: 'sliders',
+    pattern: /\b(?:season|salt|pepper|spice|sprinkle|add .* herbs)\b/i,
+  },
+  {
+    action: 'fry',
+    heading: 'Fry',
+    icon: 'tool',
+    pattern: /\b(?:fry|frying|saute|sauté|deep-fry|pan-fry|stir-fry)\b/i,
+  },
+  {
+    action: 'boil',
+    heading: 'Boil or simmer',
+    icon: 'tool',
+    pattern: /\b(?:boil|simmer|poach|blanch)\b/i,
+  },
+  {
+    action: 'bake',
+    heading: 'Bake or roast',
+    icon: 'sun',
+    pattern: /\b(?:bake|roast|oven|broil)\b/i,
+  },
+  {
+    action: 'grill',
+    heading: 'Grill',
+    icon: 'tool',
+    pattern: /\b(?:grill|barbecue|barbeque|chargrill)\b/i,
+  },
+  {
+    action: 'heat',
+    heading: 'Heat the pan',
+    icon: 'tool',
+    pattern: /\b(?:heat|warm|melt|preheat|bring .* to a boil)\b/i,
+  },
+];
+
+export function classifyCookingAction(
+  instruction: string | null | undefined,
+): CookingActionPresentation {
+  const text = instruction?.trim() ?? '';
+
+  if (text.length === 0) {
+    return { action: 'generic', heading: 'Step', icon: 'circle' };
+  }
+
+  const match = cookingActions.find(({ pattern }) => pattern.test(text));
+  return match
+    ? {
+        action: match.action,
+        heading: match.heading,
+        icon: match.icon,
+      }
+    : { action: 'generic', heading: 'Step', icon: 'circle' };
+}
+
+export function createCookingTimelineState(
+  stepCount: number,
+): CookingTimelineState {
+  return {
+    completedSteps: Array.from(
+      { length: Math.max(0, stepCount) },
+      () => false,
+    ),
+    expandedStepIndex: 0,
+  };
+}
+
+export function selectCookingStep(
+  state: CookingTimelineState,
+  stepIndex: number,
+): CookingTimelineState {
+  if (
+    !Number.isInteger(stepIndex) ||
+    stepIndex < 0 ||
+    stepIndex >= state.completedSteps.length
+  ) {
+    return state;
+  }
+
+  return { ...state, expandedStepIndex: stepIndex };
+}
+
+export function toggleCookingStepCompletion(
+  state: CookingTimelineState,
+  stepIndex: number,
+): CookingTimelineState {
+  if (
+    !Number.isInteger(stepIndex) ||
+    stepIndex < 0 ||
+    stepIndex >= state.completedSteps.length
+  ) {
+    return state;
+  }
+
+  const completedSteps = [...state.completedSteps];
+  completedSteps[stepIndex] = !completedSteps[stepIndex];
+
+  return {
+    completedSteps,
+    expandedStepIndex: completedSteps[stepIndex]
+      ? getNextIncompleteStep(completedSteps, stepIndex) ?? stepIndex
+      : stepIndex,
+  };
+}
+
+export function getNextIncompleteStep(
+  completedSteps: readonly boolean[],
+  afterIndex: number,
+): number | null {
+  for (let offset = 1; offset <= completedSteps.length; offset += 1) {
+    const index = (afterIndex + offset) % completedSteps.length;
+    if (completedSteps[index] === false) {
+      return index;
+    }
+  }
+
+  return null;
+}
+
+export function getCookingProgressPercentage(
+  completedSteps: readonly boolean[],
+): number {
+  if (completedSteps.length === 0) {
+    return 0;
+  }
+
+  const completedCount = completedSteps.filter(Boolean).length;
+  return Math.round((completedCount / completedSteps.length) * 100);
+}
+
+export function resetCookingTimelineState(
+  stepCount: number,
+): CookingTimelineState {
+  return createCookingTimelineState(stepCount);
+}
 
 export function extractCookingDuration(
   instruction: string,
