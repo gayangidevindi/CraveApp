@@ -21,6 +21,7 @@ import type { MainTabScreenProps } from '../../../navigation/types';
 import { useAppDispatch, useAppSelector } from '../../../store/hooks';
 import { AuthNotice } from '../../auth/components/AuthNotice';
 import { signOut, clearSignOutError } from '../../auth/state/authActions';
+import { getAuthStorageId } from '../../auth/types/authTypes';
 import { ProfilePhotoEditor } from '../components/ProfilePhotoEditor';
 import { CustomButton } from '../../../shared/components/CustomButton';
 import { ErrorState } from '../../../shared/components/ErrorState';
@@ -156,7 +157,7 @@ export function ProfileScreen({ navigation }: Props) {
   const isOffline = useAppSelector((state) => state.network.isOffline);
   const themePreference = useAppSelector((state) => state.theme);
   const isDarkMode = themePreference.mode === 'dark';
-  const userId = user ? String(user.id) : null;
+  const userId = user ? getAuthStorageId(user) : null;
   const profile =
     userId !== null ? profileState.byUser[userId] : undefined;
   const loaded =

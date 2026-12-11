@@ -4,6 +4,7 @@ import {
   userProfileSchema,
   type UserProfile,
 } from '../types/profileTypes';
+import { getLegacyUserStorageId } from '../../../shared/utils/userStorage';
 
 const PROFILE_KEY_PREFIX = 'craveapp.profile.v1.';
 
@@ -14,31 +15,17 @@ function getStorageKey(userId: string): string {
 export async function readUserProfile(
   userId: string,
 ): Promise<UserProfile | null> {
-  const storedProfile = await AsyncStorage.getItem(getStorageKey(userId));
-
+  let storedProfile = await AsyncStorage.getItem(getStorageKey(userId));
   if (storedProfile === null) {
-    return null;
+    const legacyUserId = getLegacyUserStorageId(userId);
+    if (legacyUserId !== null) {
+      storedProfile = await AsyncStorage.getItem(getStorageKey(legacyUserId));
+      if (storedProfile !== null) {
+        await AsyncStorage.setItem(getStorageKey(userId), storedProfile);
+      }
+    }
   }
-
-  let parsedProfile: unknown;
-
-  try {
-    parsedProfile = JSON.parse(storedProfile);
-  } catch {
-    throw new Error(
-      'Saved profile data could not be read. You can continue editing and save again.',
-    );
-  }
-
-  const result = userProfileSchema.safeParse(parsedProfile);
-
-  if (!result.success) {
-    throw new Error(
-      'Saved profile data is invalid. Update your profile and save it again.',
-    );
-  }
-
-  return result.data;
+  return storedProfile === null ? null : parseStoredProfile(storedProfile);
 }
 
 export async function saveUserProfile(
@@ -58,4 +45,22 @@ export async function saveUserProfile(
     getStorageKey(userId),
     JSON.stringify(result.data),
   );
+}
+
+function parseStoredProfile(storedProfile: string): UserProfile {
+  let parsedProfile: unknown;
+  try {
+    parsedProfile = JSON.parse(storedProfile);
+  } catch {
+    throw new Error(
+      'Saved profile data could not be read. You can continue editing and save again.',
+    );
+  }
+  const result = userProfileSchema.safeParse(parsedProfile);
+  if (!result.success) {
+    throw new Error(
+      'Saved profile data is invalid. Update your profile and save it again.',
+    );
+  }
+  return result.data;
 }

@@ -89,6 +89,7 @@ describe('profileSlice', () => {
     store.dispatch(
       sessionRestoreSucceeded({
         id: 42,
+        provider: 'dummyjson',
         username: 'alex',
         email: 'alex@example.com',
         firstName: 'Alex',

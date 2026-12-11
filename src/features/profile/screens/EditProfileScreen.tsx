@@ -26,6 +26,7 @@ import { OfflineBanner } from '../../../shared/components/OfflineBanner';
 import { useCraveThemeStyles } from '../../../shared/theme/useCraveTheme';
 import { userMessages } from '../../../shared/constants/userMessages';
 import { AuthNotice } from '../../auth/components/AuthNotice';
+import { getAuthStorageId } from '../../auth/types/authTypes';
 import { ProfilePhotoEditor } from '../components/ProfilePhotoEditor';
 import {
   loadUserProfile,
@@ -113,7 +114,7 @@ export function EditProfileScreen({ navigation }: Props) {
   const user = useAppSelector((state) => state.auth.user);
   const isOffline = useAppSelector((state) => state.network.isOffline);
   const profileState = useAppSelector((state) => state.profile);
-  const userId = user ? String(user.id) : null;
+  const userId = user ? getAuthStorageId(user) : null;
   const storedProfile =
     userId !== null ? profileState.byUser[userId] : undefined;
   const loaded =

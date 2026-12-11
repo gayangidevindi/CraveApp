@@ -67,6 +67,23 @@ describe('profileStorage', () => {
     });
   });
 
+  it('copies a legacy numeric profile to the provider key without deleting it', async () => {
+    const profile = createDefaultUserProfile('Alex Example');
+    const legacyKey = 'craveapp.profile.v1.42';
+    const migratedKey = 'craveapp.profile.v1.dummyjson%3A42';
+    const serializedProfile = JSON.stringify(profile);
+    await AsyncStorage.setItem(legacyKey, serializedProfile);
+
+    await expect(readUserProfile('dummyjson:42')).resolves.toEqual(profile);
+
+    await expect(AsyncStorage.getItem(migratedKey)).resolves.toBe(
+      serializedProfile,
+    );
+    await expect(AsyncStorage.getItem(legacyKey)).resolves.toBe(
+      serializedProfile,
+    );
+  });
+
   it('reports corrupt profile records instead of silently replacing them', async () => {
     await AsyncStorage.setItem(
       'craveapp.profile.v1.account-1',
