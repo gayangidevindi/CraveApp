@@ -75,8 +75,8 @@ app configuration values:
 The project ID must remain `craveapp-9d11d`. `EXPO_PUBLIC_*` values are
 Firebase client configuration, not private server credentials. Never put a
 service-account key in the application. Firebase configuration is optional
-for local and DummyJSON authentication. No `google-services.json`, native
-Google SDK, Expo development client, Cloud Function, Realtime Database or
+for local and DummyJSON authentication. No custom native Firebase
+configuration, Expo development client, Cloud Function, Realtime Database or
 paid service is required.
 
 Keep the Firebase project on Spark. Firestore synchronization only applies to
