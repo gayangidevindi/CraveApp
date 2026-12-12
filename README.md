@@ -3,7 +3,7 @@
 **Discover. Cook. Enjoy.**
 
 [![Expo](https://img.shields.io/badge/Expo-SDK%2058-4630EB?logo=expo&logoColor=white)](https://expo.dev/)
-[![React Native](https://img.shields.io/badge/React_Native-0.88.1-61DAFB?logo=react&logoColor=white)](https://reactnative.dev/)
+[![React Native](https://img.shields.io/badge/React_Native-0.88.2-61DAFB?logo=react&logoColor=white)](https://reactnative.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6.0.3-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Redux Toolkit](https://img.shields.io/badge/Redux_Toolkit-2.15.0-764ABC?logo=redux&logoColor=white)](https://redux-toolkit.js.org/)
 [![Jest](https://img.shields.io/badge/Jest-30.5.2-C21325?logo=jest&logoColor=white)](https://jestjs.io/)
@@ -162,7 +162,7 @@ favourites and recipe details to remain accessible.
 
 - Cached categories, cuisines, ingredient filters, search results, lists and
   recipe details.
-- Bounded cache containing the 60 most recently used recipe entries.
+- Bounded cache containing the 60 most recently written recipe entries.
 - Offline favourites and recently viewed recipes.
 - Cached ingredient checklists and profiles.
 - Locally persisted daily recipe, weekly meal plans and shopping lists.
@@ -315,7 +315,7 @@ mobile width for a clear GitHub presentation.
 
 | Technology | Version | Purpose |
 |---|---:|---|
-| Expo | ~58.1.2 | Cross-platform build and runtime tooling |
+| Expo | ~58.1.3 | Cross-platform build and runtime tooling |
 | React Native | 0.88.2 | Native mobile UI framework |
 | React / React DOM | 19.3.0 | Component rendering and web support |
 | TypeScript | ~6.0.3 | Static typing |
@@ -389,9 +389,9 @@ Firestore writes, so their account data remains local. Firestore rules restrict
 access to the authenticated Firebase UID; review and publish
 [firestore.rules](firestore.rules) manually.
 
-The project stays on Firebase Spark. No Google OAuth, `google-services.json`,
-custom development build, Cloud Functions, Realtime Database or paid service
-is used. See [AUTHENTICATION_SECURITY.md](AUTHENTICATION_SECURITY.md) for
+The project stays on Firebase Spark. No custom native Firebase configuration,
+development build, Cloud Functions, Realtime Database or paid service is
+used. See [AUTHENTICATION_SECURITY.md](AUTHENTICATION_SECURITY.md) for
 token storage, local-first provider routing and Firestore limitations.
 
 ### Crave AI local backend
@@ -403,12 +403,13 @@ Keep the key server-only and do not rename it to an `EXPO_PUBLIC_` variable.
 
 For Web, set the API URL to `http://localhost:3001`. For a physical Android
 phone in Expo Go, set it to the development computer's LAN address, for
-example `http://192.168.1.170:3001`. The phone and computer must be on the same
+example `http://192.168.1.20:3001` (replace this example with the current
+address shown by `ipconfig`). The phone and computer must be on the same
 trusted private network. Keep the `.env.local` Firebase values already in use;
 add or update the chat settings without overwriting that file:
 
 ```text
-EXPO_PUBLIC_CHAT_API_URL=http://192.168.1.170:3001
+EXPO_PUBLIC_CHAT_API_URL=http://192.168.1.20:3001
 GROQ_API_KEY=<your existing server-only Groq key>
 GROQ_MODEL=openai/gpt-oss-20b
 ```
@@ -436,9 +437,9 @@ Set-Location C:\Users\ASUS\Desktop\CraveApp
 npx expo start --go --lan -c
 ```
 
-The current LAN address is `192.168.1.170`; if it changes, replace that address
-in `.env.local` and restart Expo. The backend is started once in the first
-terminal and serves both Web and Expo Go.
+Replace the example LAN address with the computer's current private IPv4
+address, and restart Expo after changing `.env.local`. The backend is started
+once in the first terminal and serves both Web and Expo Go.
 
 Expo reads `EXPO_PUBLIC_*` settings at startup; restart Expo after changing
 the URL. `CHAT_ALLOWED_ORIGINS` restricts browser CORS to configured local
@@ -831,7 +832,7 @@ NetInfo updates Redux network state. When the app transitions from offline to
 online, it invalidates RTK Query meal and category tags so active queries
 refresh automatically.
 
-The cache stores 60 most recently used entries. Favourites, profiles,
+The cache stores the 60 most recently written entries. Favourites, profiles,
 recently viewed recipes, ingredient checklists, meal plans and shopping lists
 are separately persisted. The daily recipe remains available offline after it
 has been saved. Ingredient filters and cuisine results use the existing
@@ -882,10 +883,6 @@ and shared components consume centralised theme tokens for:
 
 ## Key technical decisions
 
-> **Drafts for personal review:** these explanations are suggested drafts based
-> on the inspected source code. Rewrite them in your own words before
-> submission.
-
 ### 1. Redux Toolkit
 
 The app has several features that need to share state, including authentication,
@@ -927,6 +924,8 @@ trade-off is that every new component must use the shared theme API.
 
 ### Latest actual results
 
+Validated on 2026-12-12:
+
 - `npx tsc --noEmit`: **passed**.
 - `npx expo lint`: **passed**.
 - `npx jest --runInBand`: **39 suites and 229 tests passed**.
@@ -936,19 +935,18 @@ trade-off is that every new component must use the shared theme API.
 - `npx expo export --platform web`: **passed**.
 - Android and Web exports emitted the existing non-blocking
   `@noble/hashes/crypto.js` package-exports warning. No compatible dependency
-  change was validated, so the hashing dependency was not upgraded or patched.
-- The local backend was started successfully with `npm run chat:server`,
-  answered a live cooking request using `openai/gpt-oss-20b`, and was reachable
-  at both localhost and `192.168.1.170:3001`.
-- Expo Go Metro was started with `npx expo start --go --lan -c` and returned
-  HTTP 200 from `/status`.
-- The actual Groq key was absent from both exported Android and Web bundles;
-  `.env.example` contains only a placeholder.
+  change to the hashing package was needed or made.
 - `git diff --check`: **passed**.
-- `npx expo start --go --lan -c`: Metro returned HTTP 200 from its local
-  `/status` endpoint. A physical-device authentication test was not performed.
+- The ignored local Groq key was not present in the Android or Web export; no
+  high-confidence credential patterns were found in tracked files or the last
+  30 commits.
+- After applying a non-breaking dependency security update, `npm audit`
+  reports 22 remaining moderate advisories in transitive Expo/Jest-related
+  packages. Resolving those requires a breaking dependency change, so no
+  force-upgrade was applied.
 
-Physical-device and emulator behaviour still requires manual verification.
+The local chat backend and physical-device/emulator behaviour were not
+retested as part of this audit and still require manual verification.
 
 ### Test coverage
 
@@ -1016,16 +1014,15 @@ git diff --check
 
 ## Demonstration video
 
-**Video link:** `[Add the narrated demonstration video link here]`
-
-The final demonstration must not exceed three minutes.
+The author reports that the demonstration video has been recorded. A shareable
+video link is not included in this repository. Add the link here if required
+for submission. The recording's contents and duration were not inspected as
+part of this audit; confirm any assignment time limit separately.
 
 ## Android APK
 
-**APK download:** `[Pending — build and upload a verified Android release]`
-
-Only add a download link after an actual APK/AAB release exists and has been
-tested.
+An APK is optional and is not required for this submission. No APK download is
+provided.
 
 ## Credits and acknowledgements
 
